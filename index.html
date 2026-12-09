@@ -1,0 +1,1233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NPC Floor Plan Editor</title>
+  <style>
+    :root { color-scheme: light; font-family: Arial, Helvetica, sans-serif; color: #20252b; background: #f3f5f7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .topbar { align-items: center; background: #fff; border-bottom: 1px solid #cfd5dc; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; padding: 10px 14px; }
+    .brand { font-size: 18px; font-weight: 700; }
+    .top-actions, .floor-tabs, .tool-row, .inline-controls { align-items: center; display: flex; flex-wrap: wrap; gap: 7px; }
+    button, .button { background: #fff; border: 1px solid #929ca7; border-radius: 4px; color: #20252b; padding: 7px 10px; }
+    button:hover { background: #eef2f5; }
+    button:disabled { cursor: not-allowed; opacity: .45; }
+    .primary { background: #225cb6; border-color: #225cb6; color: #fff; }
+    .primary:hover { background: #184b9c; }
+    .active-tab, .active-tool { background: #dce9fb; border-color: #225cb6; color: #163e76; font-weight: 700; }
+    .app { display: grid; grid-template-columns: minmax(300px, 355px) minmax(0, 1fr); min-height: calc(100vh - 58px); }
+    .sidebar { background: #fff; border-right: 1px solid #cfd5dc; max-height: calc(100vh - 58px); overflow: auto; padding: 12px; }
+    .canvas-area { min-width: 0; padding: 12px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 19px; margin-bottom: 8px; }
+    h2 { font-size: 16px; margin-bottom: 8px; }
+    h3 { font-size: 14px; margin: 12px 0 7px; }
+    p, .help, .status { color: #4d5863; font-size: 13px; line-height: 1.4; }
+    .section { border-bottom: 1px solid #dfe3e7; padding: 10px 0 12px; }
+    .field { display: grid; gap: 4px; margin: 8px 0; }
+    .field label, .opening-heading, .table-heading { font-size: 12px; font-weight: 700; }
+    input[type="text"], input[type="number"], select { background: #fff; border: 1px solid #929ca7; border-radius: 4px; min-height: 34px; padding: 5px 7px; width: 100%; }
+    input[type="number"] { font-variant-numeric: tabular-nums; }
+    .floor-tab { min-width: 48px; }
+    .floor-tabs { margin: 0 0 8px; }
+    .canvas-head { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 8px; }
+    .drawing-status { min-height: 20px; }
+    .canvas-scroll { background: #fff; border: 1px solid #b8c0c9; border-radius: 4px; height: calc(100vh - 245px); min-height: 420px; overflow: auto; padding: 8px; }
+    #planSvg { display: block; height: auto; max-height: none; min-height: 380px; width: 125%; }
+    .zoom-controls { align-items: center; display: flex; gap: 5px; }
+    .zoom-controls button { min-width: 38px; padding: 6px 9px; }
+    .zoom-level { color: #4d5863; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 44px; text-align: center; }
+    .grid-line { stroke: #697580; stroke-width: 1.6; }
+    .axis-line { stroke: #303942; stroke-width: 2; }
+    .axis-label { fill: #303942; font-size: 13px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+    .block-shape { stroke: #66717c; stroke-width: 1.2; }
+    .block-room { fill: #e4eefb; }
+    .block-restroom { fill: #e8f4ec; }
+    .block-office { fill: #fff0d8; }
+    .block-hallway { fill: #e6f5f4; }
+    .block-stairs { fill: #eee8fb; }
+    .block-elevator { fill: #f2e8ed; }
+    .block-blank { fill: #f8f9fa; }
+    .block-selected { stroke: #d04a00; stroke-width: 3; }
+    .block-label { fill: #20252b; font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+    .blank-label { fill: #7c8791; font-size: 10px; font-weight: 400; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+    .opening-door { stroke: #c43825; stroke-linecap: square; stroke-width: 5; }
+    .opening-window { stroke: #147cab; stroke-linecap: square; stroke-width: 4; }
+    .opening-letter { fill: #fff; font-size: 8px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+    .stair-tread { stroke: #585171; stroke-width: 1; }
+    .stair-path { stroke: #453b63; stroke-width: 2; stroke-dasharray: 4 2; }
+    .stair-arrow { fill: #453b63; font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+    .stair-start { fill: #453b63; stroke: #fff; stroke-width: 1; }
+    .stair-end { fill: #087e8b; stroke: #fff; stroke-width: 1; }
+    .stair-marker-label { fill: #fff; font-size: 8px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+    .stair-direction { fill: #20252b; font-size: 8px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+    .hit-area { fill: transparent; pointer-events: all; }
+    .drag-selection { fill: #f2aa39; fill-opacity: .18; pointer-events: none; stroke: #d04a00; stroke-dasharray: 5 3; stroke-width: 2; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+    .legend-item { align-items: center; display: inline-flex; font-size: 12px; gap: 5px; }
+    .swatch { border: 1px solid #77818a; height: 13px; width: 13px; }
+    .swatch-room { background: #e4eefb; }
+    .swatch-restroom { background: #e8f4ec; }
+    .swatch-office { background: #fff0d8; }
+    .swatch-hallway { background: #e6f5f4; }
+    .swatch-stairs { background: #eee8fb; }
+    .swatch-elevator { background: #f2e8ed; }
+    .swatch-blank { background: #f8f9fa; }
+    .legend-door { color: #c43825; font-weight: 700; }
+    .legend-window { color: #147cab; font-weight: 700; }
+    details { margin-top: 4px; }
+    summary { cursor: pointer; font-size: 14px; font-weight: 700; padding: 5px 0; }
+    .grid-edit { border-collapse: collapse; font-size: 12px; margin: 8px 0; width: 100%; }
+    .grid-edit th, .grid-edit td { border-bottom: 1px solid #e0e4e8; padding: 4px 3px; text-align: left; }
+    .grid-edit input { min-height: 30px; }
+    .grid-edit input.line-label { min-width: 42px; width: 56px; }
+    .grid-edit input.distance { min-width: 60px; width: 82px; }
+    .grid-removal-controls { align-items: end; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) auto; margin: 8px 0 14px; }
+    .grid-removal-controls select { min-width: 0; }
+    .opening-row { align-items: end; border-bottom: 1px solid #e0e4e8; display: grid; gap: 6px; grid-template-columns: 1fr 1fr 1fr auto; padding: 7px 0; }
+    .opening-row label { display: grid; font-size: 11px; gap: 3px; }
+    .opening-row input, .opening-row select { min-height: 30px; padding: 4px; }
+    .opening-row button { padding: 6px 8px; }
+    .check-field { align-items: center; display: flex; font-size: 12px; font-weight: 700; gap: 6px; }
+    .check-field input { min-height: auto; width: auto; }
+    .notice { background: #fff8e5; border-left: 3px solid #d59a28; margin: 9px 0; padding: 8px; }
+    .error { color: #a82020; font-size: 12px; min-height: 16px; }
+    .size-readout { background: #f3f5f7; border-radius: 3px; padding: 7px; }
+    .hide { display: none !important; }
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 290px minmax(0, 1fr); }
+      #planSvg { min-height: 320px; }
+    }
+    @media (max-width: 680px) {
+      .app { display: flex; flex-direction: column; }
+      .sidebar { border-bottom: 1px solid #cfd5dc; border-right: 0; max-height: none; overflow: visible; }
+      #planSvg { max-height: none; min-height: 300px; min-width: 560px; }
+      .canvas-scroll { height: 65vh; min-height: 320px; overflow: auto; }
+      .topbar { align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">NPC Floor Plan Editor</div>
+    <div class="top-actions">
+      <button id="undoButton" type="button" title="Undo the last edit">Undo</button>
+      <button id="exportButton" class="primary" type="button">Download plan JSON</button>
+      <button id="importButton" type="button">Open plan JSON</button>
+      <input id="fileInput" class="hide" type="file" accept="application/json,.json">
+      <button id="resetButton" type="button">Reload starter layout</button>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside class="sidebar">
+      <div class="section">
+        <h1>Edit blocks</h1>
+        <div class="tool-row" aria-label="Editing tool">
+          <button id="selectTool" class="active-tool" type="button">Select / edit</button>
+          <button id="drawTool" type="button">Draw block</button>
+        </div>
+        <div class="field">
+          <label for="paintType">Block type for drawing</label>
+          <select id="paintType">
+            <option value="room">Room / classroom / lab</option>
+            <option value="restroom">Comfort room / restroom</option>
+            <option value="office">Office</option>
+            <option value="hallway">Hallway</option>
+            <option value="stairs">Stairs</option>
+            <option value="elevator">Elevator / lift</option>
+            <option value="blank">Blank block / open space</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="paintName">Block name</label>
+          <input id="paintName" type="text" placeholder="For example, Classroom 1 · 2F-03">
+        </div>
+        <p id="toolHelp" class="help">Select a block on the plan to edit its name, size, doors, or windows.</p>
+        <p class="help">In Draw block mode, drag across grid cells. The new block replaces the area you draw over; Undo restores the previous layout.</p>
+      </div>
+
+      <div id="selectionPanel" class="section">
+        <h2>Selected block</h2>
+        <p class="help">Click a block on the plan to inspect and edit it.</p>
+      </div>
+
+      <div class="section">
+        <details open>
+          <summary>Grid lines and dimensions</summary>
+          <p class="help">Edit each line label and the distance to the next line. Pick a row or column below to remove it; blocks contained in that band are deleted, and larger blocks crossing it are shortened. Undo restores the previous layout.</p>
+          <div id="gridEditor"></div>
+          <div class="inline-controls">
+            <button id="addColumnButton" type="button">Add vertical line</button>
+            <button id="addRowButton" type="button">Add horizontal line</button>
+          </div>
+          <p id="gridError" class="error" aria-live="polite"></p>
+        </details>
+      </div>
+
+      <div class="notice">
+        <p><strong>Save and send your edits:</strong> download the plan JSON when finished, then upload that JSON file in your reply. It contains every floor, grid dimension, block, door, and window.</p>
+      </div>
+      <p class="help">The starter blocks follow the review draft and are approximate. The 1F plan starts blank because its reference drawing was not provided.</p>
+    </aside>
+
+    <main class="canvas-area">
+      <nav id="floorTabs" class="floor-tabs" aria-label="Building floors"></nav>
+      <div class="canvas-head">
+        <div>
+          <h2 id="floorTitle">Second floor (2F)</h2>
+          <p id="dimensionsReadout" class="status"></p>
+        </div>
+        <p id="drawingStatus" class="drawing-status status" aria-live="polite"></p>
+        <div class="zoom-controls" role="group" aria-label="Floor plan zoom">
+          <button id="zoomOutButton" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+          <output id="zoomLevel" class="zoom-level" aria-live="polite">125%</output>
+          <button id="zoomInButton" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+          <button id="zoomResetButton" type="button" title="Reset zoom to 100%">100%</button>
+        </div>
+      </div>
+      <div class="canvas-scroll">
+        <svg id="planSvg" viewBox="0 0 1000 760" role="img" aria-label="Editable 2D floor plan grid"></svg>
+      </div>
+      <div class="legend" aria-label="Plan symbols">
+        <span class="legend-item"><span class="swatch swatch-room"></span>Room / classroom / lab</span>
+        <span class="legend-item"><span class="swatch swatch-restroom"></span>Comfort room / restroom</span>
+        <span class="legend-item"><span class="swatch swatch-office"></span>Office</span>
+        <span class="legend-item"><span class="swatch swatch-hallway"></span>Hallway</span>
+        <span class="legend-item"><span class="swatch swatch-stairs"></span>Stairs · S = start, E = end, arrow = S to E, UP/DOWN = floor direction</span>
+        <span class="legend-item"><span class="swatch swatch-elevator"></span>Elevator / lift</span>
+        <span class="legend-item"><span class="swatch swatch-blank"></span>Blank block</span>
+        <span class="legend-item"><span class="legend-door">D</span>Door location and side</span>
+        <span class="legend-item"><span class="legend-window">W</span>Window location and side</span>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const REFERENCE_LAYOUT = {
+      "2F": {
+        rooms: [
+          {x0:0,x1:1,y0:0,y1:.42,category:"circulation",lines:["Stair 2","Fire escape"]},
+          {x0:1,x1:2,y0:0,y1:.5,category:"service",lines:["Electrical","Room 2"]},
+          {x0:1,x1:2,y0:.5,y1:1,category:"service",lines:["Store 4"]},
+          {x0:2,x1:3,y0:0,y1:1,category:"service",lines:["Toilets","Men / women"]},
+          {x0:3,x1:5,y0:0,y1:1,category:"academic",lines:["Computer Laboratory 2","2F-11"]},
+          {x0:5,x1:6,y0:0,y1:1,category:"academic",lines:["Computer","Laboratory 3","2F-15"]},
+          {x0:6,x1:7,y0:0,y1:1,category:"academic",lines:["Computer","Laboratory 4","2F-17"]},
+          {x0:8,x1:9,y0:0,y1:.43,category:"circulation",lines:["Fire escape","stair"]},
+          {x0:8,x1:9,y0:.43,y1:1,category:"service",lines:["Computer Store","2F-19"]},
+          {x0:0,x1:1,y0:1,y1:3,category:"academic",lines:["Computer Laboratory 1","2F-09"]},
+          {x0:1,x1:2,y0:1,y1:2,category:"circulation",lines:["Hallway /","stair access"]},
+          {x0:2,x1:3,y0:1,y1:2,category:"circulation",lines:["Stair 4"]},
+          {x0:3,x1:4.2,y0:1,y1:2,category:"office",lines:["Academic Affairs /","Coordinator Office","2F-12"]},
+          {x0:4.2,x1:5,y0:1,y1:2,category:"circulation",lines:["Hallway 3","2F-H03"]},
+          {x0:5,x1:6,y0:1,y1:2,category:"office",lines:["MIS Office","2F-14"]},
+          {x0:6,x1:7,y0:1,y1:2,category:"office",lines:["NSTI Office","2F-16"]},
+          {x0:7,x1:8,y0:1,y1:2,category:"circulation",lines:["Stair 3"]},
+          {x0:8,x1:9,y0:1,y1:2,category:"service",lines:["Toilets","Men / women"]},
+          {x0:0,x1:1,y0:2,y1:3,category:"academic",lines:["Classroom 5","2F-07"]},
+          {x0:1,x1:2,y0:2,y1:3,category:"academic",lines:["Classroom 6","2F-08"]},
+          {x0:2,x1:6,y0:2,y1:3,category:"shared",lines:["Canteen","2F-13"]},
+          {x0:6,x1:7,y0:2,y1:3,category:"academic",lines:["Classroom 7","2F-18"]},
+          {x0:8,x1:9,y0:2,y1:3,category:"academic",lines:["Classroom 8","2F-20"]},
+          {x0:0,x1:1,y0:3,y1:4,category:"academic",lines:["Classroom 3","2F-05"]},
+          {x0:1,x1:2,y0:3,y1:4,category:"academic",lines:["Classroom 4","2F-06"]},
+          {x0:2,x1:3,y0:3,y1:4,category:"shared",lines:["Garden","2F-A01"]},
+          {x0:3,x1:6,y0:3,y1:4,category:"shared",lines:["Roof Garden","2F-G01"]},
+          {x0:6,x1:7,y0:3,y1:4,category:"academic",lines:["Classroom 9","2F-21"]},
+          {x0:7,x1:8,y0:3,y1:4,category:"circulation",lines:["Hallway 1"]},
+          {x0:8,x1:9,y0:3,y1:4,category:"academic",lines:["Classroom 10","2F-22"]},
+          {x0:0,x1:1,y0:4,y1:5,category:"academic",lines:["Classroom 1","2F-03"]},
+          {x0:1,x1:2,y0:4,y1:5,category:"academic",lines:["Classroom 2","2F-04"]},
+          {x0:2,x1:6,y0:4,y1:5,category:"void",lines:["Open above","central atrium"]},
+          {x0:6,x1:7,y0:4,y1:5,category:"academic",lines:["Classroom 11","2F-23"]},
+          {x0:7,x1:8,y0:4,y1:5,category:"circulation",lines:["Hallway 1"]},
+          {x0:8,x1:9,y0:4,y1:5,category:"office",door:"bottom",lines:["Guidance Office","2F-24"]},
+          {x0:0,x1:1,y0:5,y1:6,category:"service",lines:["Toilets","PWD access"]},
+          {x0:1,x1:8,y0:5,y1:6,category:"shared",lines:["Waiting Area","stairs and lift lobby"]},
+          {x0:8,x1:9,y0:5,y1:6,category:"office",lines:["S.O. Office","2F-25"]},
+          {x0:0,x1:1,y0:6,y1:8,category:"service",lines:["Toilets","building services"]},
+          {x0:1,x1:3.1,y0:6,y1:8,category:"office",lines:["Registrar's Office 2","2F-02"]},
+          {x0:3.1,x1:4.4,y0:6,y1:8,category:"office",lines:["Cashier's Office","2F-01"]},
+          {x0:4.4,x1:6.7,y0:6,y1:8,category:"office",lines:["AVF Office"]},
+          {x0:6.7,x1:8,y0:6,y1:8,category:"office",lines:["Student Organizations","Office 1 · 2F-27"]},
+          {x0:8,x1:9,y0:6,y1:8,category:"office",lines:["Student Organizations","Office 2 · 2F-26"]}
+        ],
+        corridors: [
+          {x0:3,x1:7,y0:.88,y1:1.12,label:"COMPUTER LAB FRONT HALLWAY"},
+          {x0:.77,x1:1.23,y0:2,y1:5,label:"CLASSROOM HALLWAY 2 · 2F-H02",orientation:"vertical"},
+          {x0:7.15,x1:7.85,y0:2,y1:5,label:"HALLWAY 1 · 2F-H01",orientation:"vertical"},
+          {x0:2,x1:8,y0:1.88,y1:2.12,label:"HALLWAY 3 · 2F-H03"},
+          {x0:7,x1:9,y0:4.88,y1:5.12,label:"GUIDANCE OFFICE HALLWAY"},
+          {x0:1,x1:9,y0:5.82,y1:6.18,label:"WAITING AREA / FRONT HALLWAY"}
+        ]
+      },
+      "3F": {
+        rooms: [
+          {x0:0,x1:1,y0:0,y1:.45,category:"circulation",lines:["Stair 2","Fire escape"]},
+          {x0:0,x1:1,y0:.45,y1:1,category:"office",lines:["Faculty Room 1","3F-09"]},
+          {x0:1,x1:2,y0:0,y1:1,category:"service",lines:["Electrical Room 3","3F-U01"]},
+          {x0:2,x1:3,y0:0,y1:1,category:"service",lines:["Toilets","Men / women"]},
+          {x0:3,x1:5,y0:0,y1:1,category:"academic",lines:["Science Laboratory 1","3F-10"]},
+          {x0:5,x1:6,y0:0,y1:1,category:"academic",lines:["Science","Laboratory 2","3F-13"]},
+          {x0:6,x1:7,y0:0,y1:1,category:"academic",lines:["Science","Laboratory 3","3F-16"]},
+          {x0:8,x1:9,y0:0,y1:.4,category:"circulation",lines:["Fire escape","stair"]},
+          {x0:8,x1:9,y0:.4,y1:1,category:"service",lines:["Science Lab","Dressing Room","3F-17"]},
+          {x0:0,x1:1,y0:1,y1:2,category:"academic",lines:["Speech Laboratory 1","3F-08"]},
+          {x0:1,x1:2,y0:1,y1:2,category:"circulation",lines:["Stair /","hall access"]},
+          {x0:2,x1:4,y0:1,y1:2,category:"shared",lines:["Multi-Purpose Room /","Prayer Room","3F-11"]},
+          {x0:4,x1:5,y0:1,y1:2,category:"circulation",lines:["Hallway 3","3F-H03"]},
+          {x0:5,x1:6,y0:1,y1:2,category:"office",lines:["Science Faculty Room","3F-14"]},
+          {x0:6,x1:7,y0:1,y1:2,category:"service",lines:["Science Storage Room","3F-15"]},
+          {x0:7,x1:8,y0:1,y1:2,category:"circulation",lines:["Stair 3"]},
+          {x0:8,x1:9,y0:1,y1:2,category:"service",lines:["Toilets","Men / women"]},
+          {x0:0,x1:1,y0:2,y1:3,category:"academic",lines:["Classroom 16","3F-06"]},
+          {x0:1,x1:2,y0:2,y1:3,category:"academic",lines:["Classroom 17","3F-07"]},
+          {x0:2,x1:6,y0:2,y1:3,category:"shared",lines:["Study Area","3F-12"]},
+          {x0:6,x1:7,y0:2,y1:3,category:"academic",lines:["Classroom 18","3F-18"]},
+          {x0:7,x1:8,y0:2,y1:3,category:"circulation",lines:["Hallway 1"]},
+          {x0:8,x1:9,y0:2,y1:3,category:"academic",lines:["Classroom 19","3F-19"]},
+          {x0:0,x1:1,y0:3,y1:4,category:"academic",lines:["Classroom 14","3F-04"]},
+          {x0:1,x1:2,y0:3,y1:4,category:"academic",lines:["Classroom 15","3F-05"]},
+          {x0:2,x1:7,y0:3,y1:5,category:"void",lines:["Open to below","central atrium"]},
+          {x0:7,x1:8,y0:3,y1:4,category:"academic",lines:["Classroom 20","3F-20"]},
+          {x0:8,x1:9,y0:3,y1:4,category:"academic",lines:["Classroom 21","3F-21"]},
+          {x0:0,x1:1,y0:4,y1:5,category:"academic",lines:["Classroom 12","3F-02"]},
+          {x0:1,x1:2,y0:4,y1:5,category:"academic",lines:["Classroom 13","3F-03"]},
+          {x0:7,x1:8,y0:4,y1:5,category:"academic",lines:["Classroom 22","3F-22"]},
+          {x0:8,x1:9,y0:4,y1:5,category:"office",door:"bottom",lines:["Faculty Room 2","3F-23"]},
+          {x0:0,x1:1,y0:5,y1:6,category:"service",lines:["Toilets","PWD access"]},
+          {x0:1,x1:2,y0:5,y1:6,category:"circulation",lines:["Stair /","lift lobby"]},
+          {x0:2,x1:7,y0:5,y1:6,category:"circulation",lines:["Hallway /","elevator lobby"]},
+          {x0:7,x1:8,y0:5,y1:6,category:"circulation",lines:["Stair access"]},
+          {x0:8,x1:9,y0:5,y1:6,category:"service",lines:["Library Storage","3F-01B"]},
+          {x0:0,x1:1,y0:6,y1:8,category:"service",lines:["Toilets","service rooms"]},
+          {x0:1,x1:8,y0:6,y1:8,category:"shared",lines:["Library","3F-01"]},
+          {x0:8,x1:9,y0:6,y1:7,category:"service",lines:["Library Storage","3F-01B"]},
+          {x0:8,x1:9,y0:7,y1:8,category:"office",lines:["Librarian Office","3F-01A"]}
+        ],
+        corridors: [
+          {x0:0,x1:7,y0:.88,y1:1.12,label:"LABORATORY / FACULTY FRONT HALLWAY"},
+          {x0:.77,x1:1.23,y0:2,y1:5,label:"CLASSROOM HALLWAY 2 · 3F-H02",orientation:"vertical"},
+          {x0:7.15,x1:7.85,y0:2,y1:5,label:"HALLWAY 1 · 3F-H01",orientation:"vertical"},
+          {x0:2,x1:8,y0:1.88,y1:2.12,label:"HALLWAY 3 · 3F-H03"},
+          {x0:7,x1:9,y0:4.88,y1:5.12,label:"FACULTY OFFICE HALLWAY"},
+          {x0:1,x1:8,y0:5.82,y1:6.18,label:"LIBRARY FRONT HALLWAY"},
+          {x0:7.2,x1:9,y0:6.88,y1:7.12,label:"LIBRARIAN OFFICE HALLWAY"}
+        ]
+      },
+      "4F": {
+        rooms: [
+          {x0:0,x1:1,y0:0,y1:.42,category:"circulation",lines:["Stair 2","Fire escape"]},
+          {x0:0,x1:1,y0:.42,y1:1,category:"office",lines:["Faculty Room 3","4F-09"]},
+          {x0:1,x1:2,y0:0,y1:1,category:"service",lines:["Electrical Room 4","4F-U01"]},
+          {x0:2,x1:3,y0:0,y1:1,category:"service",lines:["Toilets","Men / women"]},
+          {x0:3,x1:8.5,y0:1,y1:2,category:"shared",lines:["Basketball Court","upper sports deck"]},
+          {x0:8,x1:9,y0:0,y1:.4,category:"circulation",lines:["Fire escape","stair"]},
+          {x0:8.5,x1:9,y0:.4,y1:1,category:"circulation",lines:["Court-side","access"]},
+          {x0:0,x1:1,y0:1,y1:2,category:"academic",lines:["Computer Laboratory 5","4F-08"]},
+          {x0:1,x1:2,y0:1,y1:2,category:"circulation",lines:["Stair /","hall access"]},
+          {x0:3,x1:8.5,y0:2,y1:3,category:"shared",lines:["Basketball Court","two basket ends"]},
+          {x0:0,x1:1,y0:2,y1:3,category:"academic",lines:["Classroom 27","4F-06"]},
+          {x0:1,x1:2,y0:2,y1:3,category:"academic",lines:["Classroom 28","4F-07"]},
+          {x0:0,x1:1,y0:3,y1:4,category:"academic",lines:["Classroom 25","4F-04"]},
+          {x0:1,x1:2,y0:3,y1:4,category:"academic",lines:["Classroom 26","4F-05"]},
+          {x0:2,x1:6,y0:3,y1:5,category:"void",lines:["Open to below","central atrium"]},
+          {x0:6,x1:7,y0:3,y1:4,category:"service",lines:["Sports Storage Room","4F-11"]},
+          {x0:7,x1:8,y0:3,y1:4,category:"circulation",lines:["Hallway 1","4F-H01"]},
+          {x0:8,x1:9,y0:3,y1:3.5,category:"service",lines:["Female Locker /","Shower Room","4F-T07"]},
+          {x0:8,x1:9,y0:3.5,y1:4,category:"service",lines:["Male Locker /","Shower Room","4F-T06"]},
+          {x0:0,x1:1,y0:4,y1:5,category:"academic",lines:["Classroom 23","4F-02"]},
+          {x0:1,x1:2,y0:4,y1:5,category:"academic",lines:["Classroom 24","4F-03"]},
+          {x0:6,x1:7,y0:4,y1:5,category:"office",door:"top",lines:["Research &","Publication Room","4F-12"]},
+          {x0:6,x1:7,y0:5,y1:5.45,category:"service",lines:["File Storage","4F-12A"]},
+          {x0:7,x1:8,y0:4,y1:5,category:"office",door:"top",lines:["Sports Faculty Room","4F-13"]},
+          {x0:8,x1:9,y0:4,y1:5,category:"service",lines:["Locker / shower","access"]},
+          {x0:0,x1:1,y0:5,y1:6,category:"service",lines:["Toilets","PWD access"]},
+          {x0:1,x1:2,y0:5,y1:6,category:"circulation",lines:["Stair access"]},
+          {x0:2,x1:6,y0:5,y1:6,category:"circulation",lines:["Lift lobby /","stairs"]},
+          {x0:6,x1:8,y0:5,y1:6,category:"circulation",lines:["Hallway and","vertical access"]},
+          {x0:8,x1:9,y0:5,y1:6,category:"circulation",lines:["Fire escape","stair"]},
+          {x0:0,x1:1,y0:6,y1:8,category:"service",lines:["Toilets","building services"]},
+          {x0:1,x1:2,y0:6,y1:8,category:"office",lines:["Office","4F-01A"]},
+          {x0:2,x1:6,y0:6,y1:8,category:"office",lines:["Administration Office","4F-01"]},
+          {x0:6,x1:9,y0:6,y1:8,category:"office",lines:["Administration Office","open office area","4F-01"]}
+        ],
+        corridors: [
+          {x0:0,x1:2,y0:.88,y1:1.12,label:"FACULTY ROOM FRONT HALLWAY"},
+          {x0:0,x1:2,y0:1.88,y1:2.12,label:"COMPUTER LAB / CLASSROOM HALLWAY"},
+          {x0:.77,x1:1.23,y0:2,y1:5,label:"CLASSROOM HALLWAY 2 · 4F-H02",orientation:"vertical"},
+          {x0:6,x1:8,y0:3.88,y1:4.12,label:"RESEARCH / SPORTS OFFICE HALLWAY"},
+          {x0:1,x1:9,y0:5.82,y1:6.18,label:"ADMINISTRATION FRONT HALLWAY"}
+        ]
+      },
+      "RD": {
+        rooms: [
+          {x0:0,x1:1,y0:0,y1:.45,category:"circulation",lines:["Stair 2","Fire escape"]},
+          {x0:0,x1:1,y0:.45,y1:1,category:"service",lines:["Locker /","shower rooms"]},
+          {x0:1,x1:2,y0:0,y1:1,category:"service",lines:["Electrical /","storage rooms"]},
+          {x0:2,x1:3,y0:0,y1:1,category:"service",lines:["Toilets","Men / women"]},
+          {x0:3,x1:4,y0:0,y1:1,category:"service",lines:["ACU equipment","roof zone"]},
+          {x0:4,x1:8,y0:0,y1:.28,category:"service",lines:["Existing ACU units"]},
+          {x0:8,x1:9,y0:0,y1:.42,category:"circulation",lines:["Fire escape","stair"]},
+          {x0:8,x1:9,y0:.42,y1:1,category:"service",lines:["Additional ACU","equipment"]},
+          {x0:0,x1:2.8,y0:2,y1:5,category:"shared",lines:["Volleyball /","Badminton Court","court lines shown"]},
+          {x0:2.8,x1:4,y0:1,y1:3,category:"circulation",lines:["Hallway","and stair access"]},
+          {x0:4,x1:8,y0:.28,y1:3,category:"void",lines:["Open to below","seating zone","750-seat capacity shown"]},
+          {x0:3,x1:3.5,y0:3,y1:5,category:"circulation",lines:["Roof access","corridor"]},
+          {x0:3.5,x1:6,y0:3,y1:5,category:"void",lines:["Open to below","central atrium"]},
+          {x0:0,x1:2,y0:5,y1:6,category:"service",lines:["Storage 6"]},
+          {x0:2,x1:4,y0:5,y1:6,category:"circulation",lines:["Stair access"]},
+          {x0:4,x1:6,y0:5,y1:6,category:"circulation",lines:["Elevator Lobby"]},
+          {x0:6,x1:8,y0:5,y1:6,category:"circulation",lines:["Stair access"]},
+          {x0:8,x1:9,y0:5,y1:6,category:"service",lines:["Fire escape","stair"]},
+          {x0:0,x1:8,y0:6,y1:8,category:"shared",lines:["Open Space for Special Events & Activities"]},
+          {x0:8,x1:9,y0:6,y1:7,category:"service",lines:["Mechanical Area"]},
+          {x0:8,x1:9,y0:7,y1:8,category:"service",lines:["Storage 5"]}
+        ]
+      }
+    };
+    const STORAGE_KEY = "npc-floor-plan-editor-v1";
+    const FLOOR_NAMES = {"1F":"First floor (1F)","2F":"Second floor (2F)","3F":"Third floor (3F)","4F":"Fourth floor (4F)","RD":"Roof deck (RD)"};
+    const TYPE_LABELS = {room:"Room / classroom / lab",restroom:"Comfort room / restroom",office:"Office",hallway:"Hallway",stairs:"Stairs",elevator:"Elevator / lift",blank:"Blank block / open space"};
+    const SIDE_LABELS = {north:"North / top",south:"South / bottom",east:"East / right",west:"West / left"};
+    const DEFAULT_COLUMN_WIDTHS = [5.5,7,5.5,6.667,6.667,6.667,5.5,7,5.5];
+    const DEFAULT_ROW_HEIGHTS = [9,9,9,9,9,7.2,6.8,1.5];
+    const DEFAULT_COLUMN_LABELS = ["A","B","C","D","E","F","G","H","I","J"];
+    const DEFAULT_ROW_LABELS = ["9","8","7","6","5","4","3","2","1"];
+    const svgNS = "http://www.w3.org/2000/svg";
+    const rootSvg = document.getElementById("planSvg");
+    const panel = document.getElementById("selectionPanel");
+    const undoStack = [];
+    let state;
+    let activeFloor = "2F";
+    let zoomLevel = 1.25;
+    let activeTool = "select";
+    let selectedBlockId = null;
+    let selectedVirtualCell = null;
+    let dragStart = null;
+    let dragCurrent = null;
+
+    function makeId() {
+      return "b-" + Math.random().toString(36).slice(2,10) + "-" + Date.now().toString(36);
+    }
+
+    function makeEmptyFloor() {
+      return {
+        columns: DEFAULT_COLUMN_LABELS.map(function(label) { return label; }),
+        colWidths: DEFAULT_COLUMN_WIDTHS.slice(),
+        rows: DEFAULT_ROW_LABELS.map(function(label) { return label; }),
+        rowHeights: DEFAULT_ROW_HEIGHTS.slice(),
+        blocks: []
+      };
+    }
+
+    function sourceType(sourceRoom) {
+      const label = sourceRoom.lines.join(" ");
+      if (sourceRoom.category === "void") { return "blank"; }
+      if (sourceRoom.category === "office") { return "office"; }
+      if (sourceRoom.category === "academic" || sourceRoom.category === "shared") { return "room"; }
+      if (sourceRoom.category === "service") { return /toilet|locker|shower/i.test(label) ? "restroom" : "room"; }
+      if (sourceRoom.category === "circulation") { return /stair/i.test(label) ? "stairs" : "hallway"; }
+      return "blank";
+    }
+
+    function nearCellRect(floor, occupancy, desiredCol, desiredRow, wantedWidth, wantedHeight) {
+      const maxCol = floor.colWidths.length;
+      const maxRow = floor.rowHeights.length;
+      for (let area = wantedWidth * wantedHeight; area > 0; area -= 1) {
+        let width = wantedWidth;
+        let height = wantedHeight;
+        while (width * height > area) {
+          if (width >= height && width > 1) { width -= 1; }
+          else if (height > 1) { height -= 1; }
+          else { break; }
+        }
+        const candidates = [];
+        for (let row = 0; row <= maxRow - height; row += 1) {
+          for (let col = 0; col <= maxCol - width; col += 1) {
+            let clear = true;
+            for (let y = row; y < row + height && clear; y += 1) {
+              for (let x = col; x < col + width; x += 1) {
+                if (occupancy[y][x]) { clear = false; break; }
+              }
+            }
+            if (clear) {
+              const centerCol = col + width / 2;
+              const centerRow = row + height / 2;
+              const score = Math.abs(centerCol - desiredCol) + Math.abs(centerRow - desiredRow);
+              candidates.push({col:col,row:row,width:width,height:height,score:score});
+            }
+          }
+        }
+        candidates.sort(function(a,b) { return a.score - b.score || a.row - b.row || a.col - b.col; });
+        if (candidates.length) { return candidates[0]; }
+        if (width === 1 && height === 1) { break; }
+        wantedWidth = Math.max(1, width);
+        wantedHeight = Math.max(1, height);
+        if (wantedWidth > wantedHeight && wantedWidth > 1) { wantedWidth -= 1; }
+        else if (wantedHeight > 1) { wantedHeight -= 1; }
+        else if (wantedWidth > 1) { wantedWidth -= 1; }
+      }
+      return null;
+    }
+
+    function reserveStarterHallways(floorName, floor, occupancy, blocks) {
+      if (!["2F","3F","4F"].includes(floorName)) { return; }
+      for (let row = 2; row <= 4; row += 1) {
+        [[1,"Classroom frontage hallway H02"],[7,"Classroom frontage hallway H01"]].forEach(function(item) {
+          const col = item[0];
+          if (row < occupancy.length && col < occupancy[row].length && !occupancy[row][col]) {
+            const block = {id:makeId(),type:"hallway",name:item[1],col:col,row:row,spanCols:1,spanRows:1,doors:[],windows:[]};
+            blocks.push(block);
+            occupancy[row][col] = block;
+          }
+        });
+      }
+    }
+
+    function makeStarterState() {
+      const floors = {};
+      Object.keys(FLOOR_NAMES).forEach(function(floorName) {
+        const floor = makeEmptyFloor();
+        const occupancy = Array.from({length:floor.rowHeights.length}, function() { return Array(floor.colWidths.length).fill(null); });
+        const blocks = [];
+        reserveStarterHallways(floorName, floor, occupancy, blocks);
+        const sourceFloor = REFERENCE_LAYOUT[floorName];
+        if (sourceFloor && Array.isArray(sourceFloor.rooms)) {
+          sourceFloor.rooms.forEach(function(sourceRoom) {
+            const joinedLabel = sourceRoom.lines.join(" ");
+            if (/^Hallway [12]\b/i.test(joinedLabel)) { return; }
+            const desiredCol = (sourceRoom.x0 + sourceRoom.x1) / 2;
+            const desiredRow = (sourceRoom.y0 + sourceRoom.y1) / 2;
+            const wantedWidth = Math.max(1,Math.min(floor.colWidths.length,Math.round(sourceRoom.x1 - sourceRoom.x0)));
+            const wantedHeight = Math.max(1,Math.min(floor.rowHeights.length,Math.round(sourceRoom.y1 - sourceRoom.y0)));
+            const placement = nearCellRect(floor,occupancy,desiredCol,desiredRow,wantedWidth,wantedHeight);
+            if (!placement) { return; }
+            const type = sourceType(sourceRoom);
+            const block = {
+              id:makeId(),type:type,name:sourceRoom.lines.join(" · "),col:placement.col,row:placement.row,
+              spanCols:placement.width,spanRows:placement.height,doors:[],windows:[],stairStart:type === "stairs",stairEnd:type === "stairs",stairDirection:"up",stairStartSide:"south",stairEndSide:"north"
+            };
+            blocks.push(block);
+            for (let row = placement.row; row < placement.row + placement.height; row += 1) {
+              for (let col = placement.col; col < placement.col + placement.width; col += 1) { occupancy[row][col] = block; }
+            }
+          });
+        }
+        blocks.forEach(function(block) {
+          if (block.type !== "room" && block.type !== "office") { return; }
+          const sides = [
+            {side:"north",col:block.col,row:block.row-1},
+            {side:"south",col:block.col,row:block.row+block.spanRows},
+            {side:"west",col:block.col-1,row:block.row},
+            {side:"east",col:block.col+block.spanCols,row:block.row}
+          ];
+          const hallSide = sides.find(function(candidate) {
+            return candidate.col >= 0 && candidate.row >= 0 && candidate.col < occupancy[0].length && candidate.row < occupancy.length && occupancy[candidate.row][candidate.col] && occupancy[candidate.row][candidate.col].type === "hallway";
+          });
+          block.doors.push({side:hallSide ? hallSide.side : "south",position:.5,width:.9});
+        });
+        floor.blocks = blocks;
+        floors[floorName] = floor;
+      });
+      return {schemaVersion:1,projectName:"Building Floor Plan",floors:floors};
+    }
+
+    function validFloor(floor) {
+      if (!floor || !Array.isArray(floor.columns) || !Array.isArray(floor.rows) || !Array.isArray(floor.colWidths) || !Array.isArray(floor.rowHeights) || !Array.isArray(floor.blocks)) { return false; }
+      if (floor.columns.length < 2 || floor.rows.length < 2 || floor.colWidths.length !== floor.columns.length - 1 || floor.rowHeights.length !== floor.rows.length - 1) { return false; }
+      if (!floor.colWidths.every(function(value) { return Number.isFinite(value) && value > 0; }) || !floor.rowHeights.every(function(value) { return Number.isFinite(value) && value > 0; })) { return false; }
+      const occupancy = Array.from({length:floor.rowHeights.length}, function() { return Array(floor.colWidths.length).fill(false); });
+      for (const block of floor.blocks) {
+        if (!Number.isInteger(block.col) || !Number.isInteger(block.row) || !Number.isInteger(block.spanCols) || !Number.isInteger(block.spanRows) || block.col < 0 || block.row < 0 || block.spanCols < 1 || block.spanRows < 1 || block.col + block.spanCols > floor.colWidths.length || block.row + block.spanRows > floor.rowHeights.length || !TYPE_LABELS[block.type]) { return false; }
+        for (let row = block.row; row < block.row + block.spanRows; row += 1) {
+          for (let col = block.col; col < block.col + block.spanCols; col += 1) {
+            if (occupancy[row][col]) { return false; }
+            occupancy[row][col] = true;
+          }
+        }
+        if (Array.isArray(block.parts)) {
+          if (block.parts.length < 1) { return false; }
+          let area=0;
+          for (let index=0;index<block.parts.length;index+=1) {
+            const part=block.parts[index];
+            if (!part.id || !TYPE_LABELS[part.type] || ![part.x,part.y,part.width,part.height].every(Number.isFinite) || part.x<0 || part.y<0 || part.width<=0 || part.height<=0 || part.x+part.width>1.000001 || part.y+part.height>1.000001) { return false; }
+            area+=part.width*part.height;
+            for (let otherIndex=0;otherIndex<index;otherIndex+=1) {
+              const other=block.parts[otherIndex];
+              if (part.x<other.x+other.width-1e-8 && part.x+part.width>other.x+1e-8 && part.y<other.y+other.height-1e-8 && part.y+part.height>other.y+1e-8) { return false; }
+            }
+          }
+          if (Math.abs(area-1)>1e-6) { return false; }
+        }
+      }
+      return true;
+    }
+
+    function normalizeEditableBlock(block) {
+      return {id:String(block.id||makeId()),type:block.type,name:String(block.name||""),stairStart:block.type==="stairs"?block.stairStart!==false:Boolean(block.stairStart),stairEnd:block.type==="stairs"?block.stairEnd!==false:Boolean(block.stairEnd),stairDirection:block.stairDirection==="down"?"down":"up",stairStartSide:SIDE_LABELS[block.stairStartSide]?block.stairStartSide:"south",stairEndSide:SIDE_LABELS[block.stairEndSide]?block.stairEndSide:"north",doors:Array.isArray(block.doors)?block.doors.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[],windows:Array.isArray(block.windows)?block.windows.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[]};
+    }
+
+    function normalizeImportedPlan(imported) {
+      if (!imported || imported.schemaVersion !== 1 || !imported.floors) { throw new Error("This is not a supported floor-plan JSON file."); }
+      const normalized = {schemaVersion:1,projectName:String(imported.projectName || "Building Floor Plan"),floors:{}};
+      Object.keys(FLOOR_NAMES).forEach(function(name) {
+        const floor = imported.floors[name];
+        if (!validFloor(floor)) { throw new Error("The " + name + " grid is missing or has invalid dimensions or overlapping blocks."); }
+        normalized.floors[name] = {
+          columns:floor.columns.map(function(value) { return String(value); }),
+          rows:floor.rows.map(function(value) { return String(value); }),
+          colWidths:floor.colWidths.map(Number),rowHeights:floor.rowHeights.map(Number),
+          blocks:floor.blocks.map(function(block) {
+            const normalized=Object.assign(normalizeEditableBlock(block),{col:block.col,row:block.row,spanCols:block.spanCols,spanRows:block.spanRows});
+            if(Array.isArray(block.parts)){normalized.parts=block.parts.map(function(part){return Object.assign(normalizeEditableBlock(part),{x:Number(part.x),y:Number(part.y),width:Number(part.width),height:Number(part.height)});});}
+            return normalized;
+          })
+        };
+      });
+      return normalized;
+    }
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) { return normalizeImportedPlan(JSON.parse(saved)); }
+      } catch (error) { console.warn("Saved plan could not be loaded; using the starter layout.",error); }
+      return makeStarterState();
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY,JSON.stringify(state)); }
+      catch (error) { document.getElementById("drawingStatus").textContent = "Browser storage is full; download the JSON to keep a copy."; }
+    }
+
+    function commit(message, action) {
+      undoStack.push(JSON.stringify(state));
+      if (undoStack.length > 40) { undoStack.shift(); }
+      action();
+      saveState();
+      render();
+      if (message) { document.getElementById("drawingStatus").textContent = message; }
+    }
+
+    function getFloor() { return state.floors[activeFloor]; }
+
+    function findBlockContext(blockId) {
+      for (const parent of getFloor().blocks) {
+        if (parent.id === blockId) { return {block:parent,parent:null,partIndex:-1,isPart:false}; }
+        const partIndex=(parent.parts||[]).findIndex(function(part){return part.id===blockId;});
+        if (partIndex>=0) { return {block:parent.parts[partIndex],parent:parent,partIndex:partIndex,isPart:true}; }
+      }
+      return null;
+    }
+
+    function getBlock(blockId) {
+      const context=findBlockContext(blockId);
+      return context ? context.block : null;
+    }
+
+    function getOccupancy(floor) {
+      const occupancy = Array.from({length:floor.rowHeights.length}, function() { return Array(floor.colWidths.length).fill(null); });
+      floor.blocks.forEach(function(block) {
+        for (let row = block.row; row < block.row + block.spanRows; row += 1) {
+          for (let col = block.col; col < block.col + block.spanCols; col += 1) { occupancy[row][col] = block; }
+        }
+      });
+      return occupancy;
+    }
+
+    function svgNode(name,attributes) {
+      const node = document.createElementNS(svgNS,name);
+      Object.entries(attributes || {}).forEach(function(entry) { node.setAttribute(entry[0],String(entry[1])); });
+      return node;
+    }
+
+    function cumulative(values,index) {
+      let total = 0;
+      for (let i = 0; i < index; i += 1) { total += values[i] || 0; }
+      return total;
+    }
+
+    function total(values) { return values.reduce(function(sum,value) { return sum + value; },0); }
+
+    function positionFor(floor,col,row,scale,left,top) {
+      return {x:left + cumulative(floor.colWidths,col) * scale,y:top + cumulative(floor.rowHeights,row) * scale};
+    }
+
+    function blockSize(floor,block) {
+      return {width:total(floor.colWidths.slice(block.col,block.col+block.spanCols)),height:total(floor.rowHeights.slice(block.row,block.row+block.spanRows))};
+    }
+
+    function makeSvgText(x,y,value,className) {
+      const node = svgNode("text",{x:x,y:y,class:className});
+      node.textContent = value;
+      return node;
+    }
+
+    function drawBlockLabel(svg,block,x,y,width,height) {
+      const label = block.name || (block.type === "blank" ? "Blank" : TYPE_LABELS[block.type]);
+      const maxChars = Math.max(7,Math.floor(width / 7));
+      const words = label.split(/\s+/);
+      const lines = [];
+      let current = "";
+      words.forEach(function(word) {
+        const next = current ? current + " " + word : word;
+        if (next.length > maxChars && current) { lines.push(current); current = word; }
+        else { current = next; }
+      });
+      if (current) { lines.push(current); }
+      const visibleLines = lines.slice(0,Math.max(1,Math.min(4,Math.floor((height - 24) / 13))));
+      if (!visibleLines.length || width < 36 || height < 32) { return; }
+      const centerX = x + width / 2;
+      const centerY = y + height / 2;
+      const startY = centerY - (visibleLines.length - 1) * 6;
+      visibleLines.forEach(function(line,index) { svg.append(makeSvgText(centerX,startY + index * 13,line,block.type === "blank" ? "blank-label" : "block-label")); });
+    }
+
+    function drawOpenings(svg,block,x,y,width,height,scale) {
+      ["doors","windows"].forEach(function(collection) {
+        (block[collection] || []).forEach(function(opening) {
+          const door = collection === "doors";
+          const lineClass = door ? "opening-door" : "opening-window";
+          const numericPosition = Number(opening.position);
+          const position = Math.max(0,Math.min(1,Number.isFinite(numericPosition) ? numericPosition : .5));
+          const edgeLength = opening.side === "north" || opening.side === "south" ? width : height;
+          const half = Math.min(edgeLength / 2,Math.max(2,(Number(opening.width) || 1) * scale / 2));
+          let x1,x2,y1,y2;
+          if (opening.side === "north" || opening.side === "south") {
+            const cy = opening.side === "north" ? y : y + height;
+            const cx = x + width * position;
+            x1 = cx - half; x2 = cx + half; y1 = cy; y2 = cy;
+          } else {
+            const cx = opening.side === "west" ? x : x + width;
+            const cy = y + height * position;
+            x1 = cx; x2 = cx; y1 = cy - half; y2 = cy + half;
+          }
+          svg.append(svgNode("line",{x1:x1,y1:y1,x2:x2,y2:y2,class:lineClass}));
+          const badgeX = (x1 + x2) / 2;
+          const badgeY = (y1 + y2) / 2;
+          const badge = svgNode("circle",{cx:badgeX,cy:badgeY,r:6,fill:door ? "#c43825" : "#147cab",stroke:"#fff","stroke-width":1});
+          badge.append(svgNode("title",{}));
+          badge.lastChild.textContent = (door ? "Door" : "Window") + " on " + SIDE_LABELS[opening.side] + " side";
+          svg.append(badge);
+          svg.append(makeSvgText(badgeX,badgeY + .5,door ? "D" : "W","opening-letter"));
+        });
+      });
+    }
+
+    function stairPoint(side,x,y,width,height,edgePosition) {
+      const position=edgePosition === undefined ? .5 : edgePosition;
+      if (side === "north") { return {x:x+width*position,y:y+10}; }
+      if (side === "east") { return {x:x+width-10,y:y+height*position}; }
+      if (side === "west") { return {x:x+10,y:y+height*position}; }
+      return {x:x+width*position,y:y+height-10};
+    }
+
+    function drawStair(svg,block,x,y,width,height) {
+      const startSide=block.stairStartSide||"south"; const endSide=block.stairEndSide||"north"; const sameSide=startSide===endSide;
+      const start = stairPoint(startSide,x,y,width,height,sameSide ? 0.32 : 0.5);
+      const end = stairPoint(endSide,x,y,width,height,sameSide ? 0.68 : 0.5);
+      const horizontalRun = Math.abs(end.x-start.x) > Math.abs(end.y-start.y);
+      for (let index = 0; index < 5; index += 1) {
+        const amount = .25 + index * .125;
+        if (horizontalRun) {
+          const treadX = x + width * amount;
+          svg.append(svgNode("line",{x1:treadX,y1:y+height*.27,x2:treadX,y2:y+height*.73,class:"stair-tread"}));
+        } else {
+          const treadY = y + height * amount;
+          svg.append(svgNode("line",{x1:x+width*.27,y1:treadY,x2:x+width*.73,y2:treadY,class:"stair-tread"}));
+        }
+      }
+      if (block.stairStart !== false) {
+        svg.append(svgNode("circle",{cx:start.x,cy:start.y,r:9,class:"stair-start"}));
+        svg.append(makeSvgText(start.x,start.y+.5,"S","stair-marker-label"));
+      }
+      if (block.stairEnd !== false) {
+        svg.append(svgNode("circle",{cx:end.x,cy:end.y,r:9,class:"stair-end"}));
+        svg.append(makeSvgText(end.x,end.y+.5,"E","stair-marker-label"));
+      }
+      const dx=end.x-start.x; const dy=end.y-start.y; const length=Math.hypot(dx,dy);
+      if (length > 20) {
+        const ux=dx/length; const uy=dy/length; const inset=14;
+        const x1=start.x+ux*inset; const y1=start.y+uy*inset; const x2=end.x-ux*inset; const y2=end.y-uy*inset;
+        svg.append(svgNode("line",{x1:x1,y1:y1,x2:x2,y2:y2,class:"stair-path"}));
+        const head=6; const px=-uy; const py=ux;
+        svg.append(svgNode("polygon",{points:(x2+ux*head)+","+(y2+uy*head)+" "+(x2-ux*head+px*head*.7)+","+(y2-uy*head+py*head*.7)+" "+(x2-ux*head-px*head*.7)+","+(y2-uy*head-py*head*.7),fill:"#453b63"}));
+        const labelX=(start.x+end.x)/2+(horizontalRun?0:12); const labelY=(start.y+end.y)/2+(horizontalRun? -10:0);
+        const direction=block.stairDirection === "down" ? "DOWN" : "UP";
+        svg.append(makeSvgText(labelX,labelY,direction,"stair-direction"));
+      }
+    }
+
+    function cellBlock(floor,row,col,occupancy) {
+      return occupancy[row][col] || {id:"blank-" + activeFloor + "-" + row + "-" + col,type:"blank",name:"",col:col,row:row,spanCols:1,spanRows:1,doors:[],windows:[],virtual:true};
+    }
+
+    function blockAtPoint(floor,row,col,xM,yM,occupancy) {
+      const block=cellBlock(floor,row,col,occupancy);
+      if(block.virtual||!Array.isArray(block.parts)||!block.parts.length){return block;}
+      const originX=cumulative(floor.colWidths,block.col); const originY=cumulative(floor.rowHeights,block.row); const size=blockSize(floor,block);
+      const localX=(xM-originX)/size.width; const localY=(yM-originY)/size.height;
+      return block.parts.find(function(part){return localX>=part.x-1e-8&&localX<=part.x+part.width+1e-8&&localY>=part.y-1e-8&&localY<=part.y+part.height+1e-8;})||block.parts[0];
+    }
+
+    function drawBlockVisual(block,x,y,width,height,scale,isSelected) {
+      const sizeText=(width/scale).toFixed(2)+" m × "+(height/scale).toFixed(2)+" m";
+      const rect=svgNode("rect",{x:x,y:y,width:width,height:height,rx:1,class:"block-shape block-"+block.type+(isSelected?" block-selected":"")});
+      const title=svgNode("title",{}); title.textContent=(block.name||TYPE_LABELS[block.type])+" · "+sizeText; rect.append(title); rootSvg.append(rect);
+      drawBlockLabel(rootSvg,block,x,y,width,height);
+      if(block.type==="stairs"){drawStair(rootSvg,block,x,y,width,height);}
+      drawOpenings(rootSvg,block,x,y,width,height,scale);
+    }
+
+    function renderCanvas() {
+      const floor = getFloor();
+      const widthM = total(floor.colWidths);
+      const heightM = total(floor.rowHeights);
+      const scale = Math.min(900 / widthM,650 / heightM);
+      const planWidth = widthM * scale;
+      const planHeight = heightM * scale;
+      const left = 78 + (900 - planWidth) / 2;
+      const top = 48 + (650 - planHeight) / 2;
+      rootSvg.replaceChildren();
+      rootSvg.setAttribute("viewBox","0 0 1000 760");
+      const occupancy = getOccupancy(floor);
+      const drawn = new Set();
+
+      floor.blocks.forEach(function(block) {
+        drawn.add(block.id);
+        const origin = positionFor(floor,block.col,block.row,scale,left,top);
+        const size = blockSize(floor,block);
+        const width = size.width * scale;
+        const height = size.height * scale;
+        if(Array.isArray(block.parts)&&block.parts.length){
+          block.parts.forEach(function(part){const partX=origin.x+width*part.x;const partY=origin.y+height*part.y;const partWidth=width*part.width;const partHeight=height*part.height;drawBlockVisual(part,partX,partY,partWidth,partHeight,scale,selectedBlockId===part.id);});
+        }else{drawBlockVisual(block,origin.x,origin.y,width,height,scale,selectedBlockId===block.id);}
+      });
+
+      for (let row = 0; row < floor.rowHeights.length; row += 1) {
+        for (let col = 0; col < floor.colWidths.length; col += 1) {
+          const block = cellBlock(floor,row,col,occupancy);
+          if (!block.virtual || drawn.has(block.id)) { continue; }
+          const origin = positionFor(floor,col,row,scale,left,top);
+          const width = floor.colWidths[col] * scale;
+          const height = floor.rowHeights[row] * scale;
+          const rect = svgNode("rect",{x:origin.x,y:origin.y,width:width,height:height,rx:1,class:"block-shape block-blank" + (selectedBlockId === block.id || selectedVirtualCell && selectedVirtualCell.row === row && selectedVirtualCell.col === col ? " block-selected" : "")});
+          rect.append(svgNode("title",{}));
+          rect.lastChild.textContent = "Blank block";
+          rootSvg.append(rect);
+          drawBlockLabel(rootSvg,block,origin.x,origin.y,width,height);
+        }
+      }
+
+      for (let col = 0; col < floor.columns.length; col += 1) {
+        const x = left + cumulative(floor.colWidths,col) * scale;
+        rootSvg.append(svgNode("line",{x1:x,y1:top-1,x2:x,y2:top+planHeight+1,class:"grid-line"}));
+        rootSvg.append(makeSvgText(x,top-18,floor.columns[col],"axis-label"));
+      }
+      for (let row = 0; row < floor.rows.length; row += 1) {
+        const y = top + cumulative(floor.rowHeights,row) * scale;
+        rootSvg.append(svgNode("line",{x1:left-1,y1:y,x2:left+planWidth+1,y2:y,class:"grid-line"}));
+        rootSvg.append(makeSvgText(left-23,y,floor.rows[row],"axis-label"));
+      }
+      rootSvg.append(svgNode("rect",{x:left,y:top,width:planWidth,height:planHeight,fill:"none",class:"axis-line"}));
+
+      for (let row = 0; row < floor.rowHeights.length; row += 1) {
+        for (let col = 0; col < floor.colWidths.length; col += 1) {
+          const origin = positionFor(floor,col,row,scale,left,top);
+          rootSvg.append(svgNode("rect",{x:origin.x,y:origin.y,width:floor.colWidths[col]*scale,height:floor.rowHeights[row]*scale,class:"hit-area","data-row":row,"data-col":col}));
+        }
+      }
+
+      if (dragStart && dragCurrent && activeTool === "draw") {
+        const c0 = Math.min(dragStart.col,dragCurrent.col);
+        const c1 = Math.max(dragStart.col,dragCurrent.col) + 1;
+        const r0 = Math.min(dragStart.row,dragCurrent.row);
+        const r1 = Math.max(dragStart.row,dragCurrent.row) + 1;
+        const point = positionFor(floor,c0,r0,scale,left,top);
+        const sizeW = total(floor.colWidths.slice(c0,c1))*scale;
+        const sizeH = total(floor.rowHeights.slice(r0,r1))*scale;
+        rootSvg.append(svgNode("rect",{x:point.x,y:point.y,width:sizeW,height:sizeH,class:"drag-selection"}));
+      }
+
+      document.getElementById("floorTitle").textContent = FLOOR_NAMES[activeFloor] + (activeFloor === "1F" ? " · starter grid" : "");
+      document.getElementById("dimensionsReadout").textContent = floor.colWidths.length + " columns · " + floor.rowHeights.length + " rows · " + widthM.toFixed(3) + " m wide × " + heightM.toFixed(3) + " m deep";
+    }
+
+    function makeField(labelText,control) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "field";
+      const label = document.createElement("label");
+      label.textContent = labelText;
+      wrapper.append(label);
+      wrapper.append(control);
+      return wrapper;
+    }
+
+    function textInput(value) {
+      const input = document.createElement("input"); input.type = "text"; input.value = value || ""; return input;
+    }
+
+    function numberInput(value,min,max,step) {
+      const input = document.createElement("input"); input.type = "number"; input.min = min; input.max = max; input.step = step || "1"; input.value = value; return input;
+    }
+
+    function typeSelect(value) {
+      const select = document.createElement("select");
+      Object.keys(TYPE_LABELS).forEach(function(type) { const option = document.createElement("option"); option.value = type; option.textContent = TYPE_LABELS[type]; select.append(option); });
+      select.value = value;
+      return select;
+    }
+
+    function sideSelect(value) {
+      const select = document.createElement("select");
+      Object.keys(SIDE_LABELS).forEach(function(side) { const option = document.createElement("option"); option.value = side; option.textContent = SIDE_LABELS[side]; select.append(option); });
+      select.value = value;
+      return select;
+    }
+
+    function renderOpenings(container,block,kind) {
+      const property = kind === "door" ? "doors" : "windows";
+      const heading = document.createElement("div"); heading.className = "opening-heading"; heading.textContent = kind === "door" ? "Doors" : "Windows"; container.append(heading);
+      (block[property] || []).forEach(function(opening,index) {
+        const row = document.createElement("div"); row.className = "opening-row";
+        const sideLabel = document.createElement("label"); sideLabel.textContent = "Side"; const side = sideSelect(opening.side); sideLabel.append(side);
+        const posLabel = document.createElement("label"); posLabel.textContent = "Position %"; const position = numberInput(Math.round(opening.position*100),0,100,1); posLabel.append(position);
+        const sizeLabel = document.createElement("label"); sizeLabel.textContent = "Width m"; const width = numberInput(opening.width,.2,20,.1); sizeLabel.append(width);
+        const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "Remove";
+        [side,position,width].forEach(function(input) {
+          input.addEventListener("change",function() {
+            commit("Opening updated.",function() {
+              const target = getBlock(block.id); if (!target) { return; }
+              target[property][index] = {side:side.value,position:Number(position.value)/100,width:Number(width.value)};
+            });
+          });
+        });
+        remove.addEventListener("click",function() { commit(kind + " removed.",function() { const target = getBlock(block.id); if (target) { target[property].splice(index,1); } }); });
+        row.append(sideLabel,posLabel,sizeLabel,remove); container.append(row);
+      });
+      const add = document.createElement("button"); add.type = "button"; add.textContent = "Add " + kind;
+      add.addEventListener("click",function() { commit(kind + " added.",function() { const target = getBlock(block.id); if (target) { target[property].push({side:"south",position:.5,width:kind === "door" ? .9 : 1.2}); } }); });
+      container.append(add);
+    }
+
+    function renderSelection() {
+      panel.replaceChildren();
+      const heading = document.createElement("h2"); heading.textContent = "Selected block"; panel.append(heading);
+      const selectionContext=selectedBlockId?findBlockContext(selectedBlockId):null; const isLocalPart=Boolean(selectionContext&&selectionContext.isPart);
+      let block = selectionContext ? selectionContext.block : null;
+      if (!block && selectedVirtualCell) {
+        block = {id:"virtual",type:"blank",name:"",col:selectedVirtualCell.col,row:selectedVirtualCell.row,spanCols:1,spanRows:1,doors:[],windows:[],virtual:true};
+      }
+      if (!block) { const note = document.createElement("p"); note.className = "help"; note.textContent = "Click a block on the plan to inspect and edit it."; panel.append(note); return; }
+      const floor = getFloor();
+      const footprintBlock=isLocalPart?selectionContext.parent:block;
+      const parentWidth=total(floor.colWidths.slice(footprintBlock.col,footprintBlock.col+footprintBlock.spanCols));
+      const parentHeight=total(floor.rowHeights.slice(footprintBlock.row,footprintBlock.row+footprintBlock.spanRows));
+      const width=isLocalPart?parentWidth*block.width:parentWidth; const height=isLocalPart?parentHeight*block.height:parentHeight;
+      const readout = document.createElement("p"); readout.className = "size-readout help"; readout.textContent = isLocalPart ? "Local block part: "+width.toFixed(2)+" m wide × "+height.toFixed(2)+" m deep · contained inside "+(footprintBlock.name||TYPE_LABELS[footprintBlock.type]) : "Footprint: " + width.toFixed(2) + " m wide × " + height.toFixed(2) + " m deep · cell span " + block.spanCols + " × " + block.spanRows; panel.append(readout);
+      const splitHeading=document.createElement("h3"); splitHeading.textContent="Split selected block"; panel.append(splitHeading);
+      const splitControls = document.createElement("div"); splitControls.className = "inline-controls";
+      const splitVertical = document.createElement("button"); splitVertical.type = "button"; splitVertical.textContent = "Split block left / right";
+      splitVertical.addEventListener("click",function() { splitBlock(block.id,"vertical"); });
+      const splitHorizontal = document.createElement("button"); splitHorizontal.type = "button"; splitHorizontal.textContent = "Split block top / bottom";
+      splitHorizontal.addEventListener("click",function() { splitBlock(block.id,"horizontal"); });
+      splitControls.append(splitVertical,splitHorizontal); panel.append(splitControls);
+      const splitHelp = document.createElement("p"); splitHelp.className = "help"; splitHelp.style.margin = "5px 0 8px"; splitHelp.textContent = "These buttons divide only the selected block. Left / right makes two side-by-side blocks; top / bottom makes two stacked blocks. Blank cells can be split too."; panel.append(splitHelp);
+      const editor = document.createElement("div");
+      const type = typeSelect(block.type);
+      const name = textInput(block.name);
+      editor.append(makeField("Type",type),makeField("Name / room label",name));
+      let startCol=null; let startRow=null; let colSpan=null; let rowSpan=null;
+      if(isLocalPart){const localNote=document.createElement("p");localNote.className="help";localNote.textContent="This is a local split part. It stays inside its original block; the split does not add a row or column line.";editor.append(localNote);}
+      else{
+        const placementRow = document.createElement("div"); placementRow.className = "inline-controls";
+        startCol = document.createElement("select"); floor.columns.slice(0,-1).forEach(function(label,index) { const option=document.createElement("option");option.value=index;option.textContent=label;startCol.append(option); }); startCol.value=block.col;
+        startRow = document.createElement("select"); floor.rows.slice(0,-1).forEach(function(label,index) { const option=document.createElement("option");option.value=index;option.textContent=label;startRow.append(option); }); startRow.value=block.row;
+        colSpan = numberInput(block.spanCols,1,floor.colWidths.length,.1); colSpan.step="1";
+        rowSpan = numberInput(block.spanRows,1,floor.rowHeights.length,.1); rowSpan.step="1";
+        placementRow.append(makeField("Start column",startCol),makeField("Start row",startRow),makeField("Span columns",colSpan),makeField("Span rows",rowSpan));
+        editor.append(placementRow);
+      }
+      let stairStartControl=null; let stairEndControl=null; let stairDirectionControl=null; let stairStartSideControl=null; let stairEndSideControl=null;
+      if (block.type === "stairs") {
+        const stairHeading=document.createElement("h3"); stairHeading.textContent="Stair direction and ends"; editor.append(stairHeading);
+        const stairOptions=document.createElement("div"); stairOptions.className="inline-controls";
+        stairStartControl=document.createElement("input"); stairStartControl.type="checkbox"; stairStartControl.checked=block.stairStart !== false;
+        stairEndControl=document.createElement("input"); stairEndControl.type="checkbox"; stairEndControl.checked=block.stairEnd !== false;
+        const startMarkerField=document.createElement("label"); startMarkerField.className="check-field"; startMarkerField.append(stairStartControl,document.createTextNode("Show start marker (S)"));
+        const endMarkerField=document.createElement("label"); endMarkerField.className="check-field"; endMarkerField.append(stairEndControl,document.createTextNode("Show end marker (E)"));
+        stairOptions.append(startMarkerField,endMarkerField); editor.append(stairOptions);
+        stairDirectionControl=document.createElement("select");
+        [{value:"up",label:"Up to next floor"},{value:"down",label:"Down to floor below"}].forEach(function(optionData){const option=document.createElement("option");option.value=optionData.value;option.textContent=optionData.label;stairDirectionControl.append(option);});
+        stairDirectionControl.value=block.stairDirection === "down" ? "down" : "up";
+        stairStartSideControl=sideSelect(block.stairStartSide || "south"); stairEndSideControl=sideSelect(block.stairEndSide || "north");
+        const stairSides=document.createElement("div"); stairSides.className="inline-controls";
+        stairSides.append(makeField("Start edge",stairStartSideControl),makeField("End edge",stairEndSideControl),makeField("Floor direction",stairDirectionControl)); editor.append(stairSides);
+        const stairHelp=document.createElement("p"); stairHelp.className="help"; stairHelp.textContent="The arrow points from S (start) to E (end); UP or DOWN tells which floor the stair travels toward."; editor.append(stairHelp);
+      }
+      const doorSection = document.createElement("div"); doorSection.style.marginTop="10px"; renderOpenings(doorSection,block,"door"); editor.append(doorSection);
+      const windowSection = document.createElement("div"); windowSection.style.marginTop="10px"; renderOpenings(windowSection,block,"window"); editor.append(windowSection);
+      const apply = document.createElement("button"); apply.type="button"; apply.className="primary"; apply.style.marginTop="10px"; apply.textContent="Apply block changes";
+      apply.addEventListener("click",function() {
+        const changes = {
+          type:type.value,name:name.value.trim(),stairStart:type.value === "stairs" ? (stairStartControl ? stairStartControl.checked : (block.type === "stairs" ? block.stairStart !== false : true)) : false,
+          stairEnd:type.value === "stairs" ? (stairEndControl ? stairEndControl.checked : (block.type === "stairs" ? block.stairEnd !== false : true)) : false,
+          stairDirection:type.value === "stairs" && stairDirectionControl ? stairDirectionControl.value : "up",
+          stairStartSide:type.value === "stairs" && stairStartSideControl ? stairStartSideControl.value : "south",
+          stairEndSide:type.value === "stairs" && stairEndSideControl ? stairEndSideControl.value : "north",
+          doors:(block.doors || []).map(function(opening) { return Object.assign({},opening); }),windows:(block.windows || []).map(function(opening) { return Object.assign({},opening); })
+        };
+        if(isLocalPart){commit("Local block part updated.",function(){const current=findBlockContext(block.id);if(current&&current.isPart){Object.assign(current.block,changes);}});return;}
+        const newBlock=Object.assign({id:block.virtual?makeId():block.id},changes,{col:Number(startCol.value),row:Number(startRow.value),spanCols:Number(colSpan.value),spanRows:Number(rowSpan.value)});
+        const currentFloor = getFloor();
+        if (!Number.isInteger(newBlock.col) || !Number.isInteger(newBlock.row) || !Number.isInteger(newBlock.spanCols) || !Number.isInteger(newBlock.spanRows) || newBlock.spanCols < 1 || newBlock.spanRows < 1 || newBlock.col + newBlock.spanCols > currentFloor.colWidths.length || newBlock.row + newBlock.spanRows > currentFloor.rowHeights.length) {
+          document.getElementById("drawingStatus").textContent="Block position or span falls outside the grid."; return;
+        }
+        commit("Block updated. Adjacent cells stay filled; areas freed by resizing become blank blocks.",function() {
+          if (!block.virtual) { currentFloor.blocks = currentFloor.blocks.filter(function(item) { return item.id !== block.id; }); }
+          replaceRegion(currentFloor,newBlock.col,newBlock.row,newBlock.spanCols,newBlock.spanRows,newBlock);
+          selectedBlockId=newBlock.id; selectedVirtualCell=null;
+        });
+      });
+      editor.append(apply);
+      const remove = document.createElement("button"); remove.type="button"; remove.style.margin="10px 0 0 6px"; remove.textContent="Turn into blank cells";
+      remove.addEventListener("click",function() { if (block.virtual) { return; } if(isLocalPart){commit("Local block part turned into a blank area.",function(){const current=findBlockContext(block.id);if(current&&current.isPart){Object.assign(current.block,{type:"blank",name:"",doors:[],windows:[],stairStart:false,stairEnd:false});}});return;}commit("Block cleared to blank cells.",function() { getFloor().blocks=getFloor().blocks.filter(function(item){return item.id!==block.id;});selectedBlockId=null; }); });
+      editor.append(remove);
+      const warning=document.createElement("p");warning.className="help";warning.style.marginTop="7px";warning.textContent=isLocalPart?"This edit affects only the selected split part. Undo restores the previous layout.":"Changing a block position or span replaces cells in its new footprint. Undo restores affected blocks.";editor.append(warning);
+      panel.append(editor);
+    }
+
+    function splitLocalPart(source,axis,rect,keepFirstId) {
+      const isVertical=axis==="vertical"; const half=isVertical?rect.width/2:rect.height/2;
+      const firstRect=isVertical?{x:rect.x,y:rect.y,width:half,height:rect.height}:{x:rect.x,y:rect.y,width:rect.width,height:half};
+      const secondRect=isVertical?{x:rect.x+half,y:rect.y,width:half,height:rect.height}:{x:rect.x,y:rect.y+half,width:rect.width,height:half};
+      const baseName=source.name||TYPE_LABELS[source.type]||"Block";
+      const first=Object.assign(normalizeEditableBlock(source),firstRect,{id:keepFirstId||makeId(),name:baseName+" · "+(isVertical?"Left half":"Top half"),doors:[],windows:[]});
+      const second=Object.assign(normalizeEditableBlock(source),secondRect,{id:makeId(),name:baseName+" · "+(isVertical?"Right half":"Bottom half"),doors:[],windows:[]});
+      function distribute(openings,property){
+        openings.forEach(function(opening){
+          const copy=Object.assign({},opening); const position=Math.max(0,Math.min(1,Number.isFinite(Number(opening.position))?Number(opening.position):.5)); const alongSplit=isVertical?(opening.side==="north"||opening.side==="south"):(opening.side==="east"||opening.side==="west");
+          if(alongSplit){if(position<=.5){copy.position=position*2;first[property].push(copy);}else{copy.position=(position-.5)*2;second[property].push(copy);}}
+          else if(isVertical){(opening.side==="west"?first:second)[property].push(copy);}
+          else{(opening.side==="north"?first:second)[property].push(copy);}
+        });
+      }
+      distribute(source.doors||[],"doors"); distribute(source.windows||[],"windows");
+      return [first,second];
+    }
+
+    function splitBlock(blockId,axis) {
+      const floor=getFloor(); let context=findBlockContext(blockId); let wasVirtual=false;
+      if(!context&&selectedVirtualCell){const block={id:makeId(),type:"blank",name:"",col:selectedVirtualCell.col,row:selectedVirtualCell.row,spanCols:1,spanRows:1,doors:[],windows:[],stairStart:false,stairEnd:false};context={block:block,parent:null,partIndex:-1,isPart:false};wasVirtual=true;}
+      if(!context){return;}
+      const target=context.isPart?context.block:context.block; const targetId=target.id; const rect=context.isPart?{x:target.x,y:target.y,width:target.width,height:target.height}:{x:0,y:0,width:1,height:1};
+      commit("Selected block split into two equal parts inside its original footprint; no row or column gridline was added.",function(){
+        let parent=context.parent;
+        if(wasVirtual){parent=context.block;parent.parts=[];floor.blocks.push(parent);}
+        else if(!context.isPart){parent=context.block;}
+        const currentContext=findBlockContext(targetId);
+        if(!currentContext){return;}
+        if(currentContext.isPart){const parts=currentContext.parent.parts;const split=splitLocalPart(currentContext.block,axis,rect,currentContext.block.id);parts.splice(currentContext.partIndex,1,split[0],split[1]);}
+        else{const split=splitLocalPart(currentContext.block,axis,rect,null);currentContext.block.parts=split;parent=currentContext.block;}
+        selectedBlockId=currentContext.isPart?currentContext.block.id:parent.parts[0].id; selectedVirtualCell=null;
+      });
+    }
+
+    function removePickedBay(axis,index) {
+      const floor=getFloor(); const isVertical=axis==="vertical"; const labels=isVertical?floor.columns:floor.rows; const sizes=isVertical?floor.colWidths:floor.rowHeights;
+      if(!Number.isInteger(index)||index<0||index>=sizes.length){return;}
+      if(sizes.length<=1){document.getElementById("gridError").textContent="Keep at least one row and one column on the floor.";return;}
+      const bayLabel=labels[index]+"–"+labels[index+1]; const removedSize=sizes[index]; const startKey=isVertical?"col":"row"; const spanKey=isVertical?"spanCols":"spanRows";
+      const alongBaySides=isVertical?["north","south"]:["east","west"]; const leadingSide=isVertical?"west":"north"; const trailingSide=isVertical?"east":"south";
+      commit((isVertical?"Removed column ":"Removed row ")+bayLabel+". Blocks entirely inside it were removed; larger blocks were shortened.",function(){
+        const remainingBlocks=[];
+        floor.blocks.forEach(function(block){
+          const start=block[startKey]; const span=block[spanKey]; const end=start+span;
+          if(end<=index){remainingBlocks.push(block);return;}
+          if(start>index){block[startKey]-=1;remainingBlocks.push(block);return;}
+          if(span===1){return;}
+          const oldSize=total(sizes.slice(start,end)); const removedStart=total(sizes.slice(start,index)); const removedEnd=removedStart+removedSize; const newSize=oldSize-removedSize;
+          ["doors","windows"].forEach(function(property){
+            block[property]=(block[property]||[]).filter(function(opening){
+              const copy=Object.assign({},opening);
+              if(alongBaySides.includes(opening.side)){
+                const rawPosition=Number(opening.position); const position=Math.max(0,Math.min(1,Number.isFinite(rawPosition)?rawPosition:.5)); let point=position*oldSize;
+                if(point>=removedStart&&point<=removedEnd){return false;}
+                if(point>removedEnd){point-=removedSize;}
+                copy.position=point/newSize; Object.assign(opening,copy); return true;
+              }
+              if(start===index&&opening.side===leadingSide){return false;}
+              if(end===index+1&&opening.side===trailingSide){return false;}
+              return true;
+            });
+          });
+          block[spanKey]-=1; remainingBlocks.push(block);
+        });
+        floor.blocks=remainingBlocks; sizes.splice(index,1); labels.splice(index+1,1);
+        if(selectedVirtualCell){const selectedIndex=isVertical?selectedVirtualCell.col:selectedVirtualCell.row;if(selectedIndex===index){selectedVirtualCell=null;}else if(selectedIndex>index){selectedVirtualCell[startKey]-=1;}}
+        if(selectedBlockId&&!findBlockContext(selectedBlockId)){selectedBlockId=null;}
+        document.getElementById("gridError").textContent="";
+      });
+    }
+
+    function replaceRegion(floor,col,row,spanCols,spanRows,newBlock) {
+      const endCol=col+spanCols; const endRow=row+spanRows;
+      const replacements=[];
+      floor.blocks.forEach(function(block) {
+        const bEndCol=block.col+block.spanCols; const bEndRow=block.row+block.spanRows;
+        const x0=Math.max(col,block.col); const x1=Math.min(endCol,bEndCol); const y0=Math.max(row,block.row); const y1=Math.min(endRow,bEndRow);
+        if (x0>=x1 || y0>=y1) { replacements.push(block); return; }
+        function fragment(x,y,w,h) {
+          if (w<1 || h<1) { return; }
+          const copy=Object.assign({},block,{id:makeId(),col:x,row:y,spanCols:w,spanRows:h,doors:[],windows:[]});
+          if(Array.isArray(block.parts)&&block.parts.length){
+            const clipX=(x-block.col)/block.spanCols; const clipY=(y-block.row)/block.spanRows; const clipWidth=w/block.spanCols; const clipHeight=h/block.spanRows;
+            copy.parts=block.parts.reduce(function(parts,part){
+              const left=Math.max(clipX,part.x); const top=Math.max(clipY,part.y); const right=Math.min(clipX+clipWidth,part.x+part.width); const bottom=Math.min(clipY+clipHeight,part.y+part.height);
+              if(right>left&&bottom>top){parts.push(Object.assign({},part,{id:makeId(),x:(left-clipX)/clipWidth,y:(top-clipY)/clipHeight,width:(right-left)/clipWidth,height:(bottom-top)/clipHeight,doors:[],windows:[]}));}
+              return parts;
+            },[]);
+          }
+          replacements.push(copy);
+        }
+        fragment(block.col,block.row,block.spanCols,y0-block.row);
+        fragment(block.col,y1,block.spanCols,bEndRow-y1);
+        fragment(block.col,y0,x0-block.col,y1-y0);
+        fragment(x1,y0,bEndCol-x1,y1-y0);
+      });
+      newBlock.col=col; newBlock.row=row; newBlock.spanCols=spanCols; newBlock.spanRows=spanRows;
+      replacements.push(newBlock);
+      floor.blocks=replacements;
+    }
+
+    function renderTabs() {
+      const tabs=document.getElementById("floorTabs"); tabs.replaceChildren();
+      Object.keys(FLOOR_NAMES).forEach(function(floorName) {
+        const button=document.createElement("button");button.type="button";button.className="floor-tab"+(activeFloor===floorName?" active-tab":"");button.textContent=floorName;button.setAttribute("aria-pressed",activeFloor===floorName?"true":"false");
+        button.addEventListener("click",function(){activeFloor=floorName;selectedBlockId=null;selectedVirtualCell=null;render();});tabs.append(button);
+      });
+    }
+
+    function renderGridEditor() {
+      const root=document.getElementById("gridEditor");root.replaceChildren();const floor=getFloor();
+      const colTitle=document.createElement("div");colTitle.className="table-heading";colTitle.textContent="Vertical lines · bay width to next line (m)";root.append(colTitle);
+      const colTable=document.createElement("table");colTable.className="grid-edit";
+      floor.columns.forEach(function(label,index) {
+        const row=document.createElement("tr");const labelCell=document.createElement("td");const labelInput=textInput(label);labelInput.className="line-label";labelInput.setAttribute("aria-label","Vertical line " + (index+1) + " label");
+        labelInput.addEventListener("change",function(){commit("Vertical grid label updated.",function(){getFloor().columns[index]=labelInput.value.trim()||label;});});labelCell.append(labelInput);row.append(labelCell);
+        const lengthCell=document.createElement("td");if(index<floor.colWidths.length){const length=numberInput(floor.colWidths[index],.1,500,.1);length.className="distance";length.setAttribute("aria-label","Distance from line " + label + " to " + floor.columns[index+1] + " in metres");length.addEventListener("change",function(){const value=Number(length.value);if(!Number.isFinite(value)||value<=0){document.getElementById("gridError").textContent="Bay width must be greater than zero.";renderGridEditor();return;}commit("Bay width updated.",function(){getFloor().colWidths[index]=value;document.getElementById("gridError").textContent="";});});lengthCell.append(length);lengthCell.append(document.createTextNode(" → " + floor.columns[index+1]));}
+        row.append(lengthCell);colTable.append(row);
+      });root.append(colTable);
+      const verticalRemovalControls=document.createElement("div"); verticalRemovalControls.className="grid-removal-controls";
+      const columnToRemove=document.createElement("select"); columnToRemove.id="removeColumnSelect"; columnToRemove.setAttribute("aria-label","Pick a column to remove");
+      floor.colWidths.forEach(function(width,index){const option=document.createElement("option");option.value=index;option.textContent="Column "+floor.columns[index]+"–"+floor.columns[index+1]+" · "+width.toFixed(2)+" m";columnToRemove.append(option);});
+      const removeColumnButton=document.createElement("button"); removeColumnButton.id="removeColumnButton"; removeColumnButton.type="button"; removeColumnButton.textContent="Remove picked column"; removeColumnButton.addEventListener("click",function(){removePickedBay("vertical",Number(columnToRemove.value));});
+      const columnToRemoveField=makeField("Column to remove",columnToRemove); columnToRemoveField.querySelector("label").htmlFor=columnToRemove.id;
+      verticalRemovalControls.append(columnToRemoveField,removeColumnButton); root.append(verticalRemovalControls);
+      const rowTitle=document.createElement("div");rowTitle.className="table-heading";rowTitle.textContent="Horizontal lines · bay height to next line (m)";root.append(rowTitle);
+      const rowTable=document.createElement("table");rowTable.className="grid-edit";
+      floor.rows.forEach(function(label,index) {
+        const row=document.createElement("tr");const labelCell=document.createElement("td");const labelInput=textInput(label);labelInput.className="line-label";labelInput.setAttribute("aria-label","Horizontal line " + (index+1) + " label");
+        labelInput.addEventListener("change",function(){commit("Horizontal grid label updated.",function(){getFloor().rows[index]=labelInput.value.trim()||label;});});labelCell.append(labelInput);row.append(labelCell);
+        const heightCell=document.createElement("td");if(index<floor.rowHeights.length){const height=numberInput(floor.rowHeights[index],.1,500,.1);height.className="distance";height.setAttribute("aria-label","Distance from line " + label + " to " + floor.rows[index+1] + " in metres");height.addEventListener("change",function(){const value=Number(height.value);if(!Number.isFinite(value)||value<=0){document.getElementById("gridError").textContent="Bay height must be greater than zero.";renderGridEditor();return;}commit("Bay height updated.",function(){getFloor().rowHeights[index]=value;document.getElementById("gridError").textContent="";});});heightCell.append(height);heightCell.append(document.createTextNode(" → " + floor.rows[index+1]));}
+        row.append(heightCell);rowTable.append(row);
+      });root.append(rowTable);
+      const horizontalRemovalControls=document.createElement("div"); horizontalRemovalControls.className="grid-removal-controls";
+      const rowToRemove=document.createElement("select"); rowToRemove.id="removeRowSelect"; rowToRemove.setAttribute("aria-label","Pick a row to remove");
+      floor.rowHeights.forEach(function(height,index){const option=document.createElement("option");option.value=index;option.textContent="Row "+floor.rows[index]+"–"+floor.rows[index+1]+" · "+height.toFixed(2)+" m";rowToRemove.append(option);});
+      const removeRowButton=document.createElement("button"); removeRowButton.id="removeRowButton"; removeRowButton.type="button"; removeRowButton.textContent="Remove picked row"; removeRowButton.addEventListener("click",function(){removePickedBay("horizontal",Number(rowToRemove.value));});
+      const rowToRemoveField=makeField("Row to remove",rowToRemove); rowToRemoveField.querySelector("label").htmlFor=rowToRemove.id;
+      horizontalRemovalControls.append(rowToRemoveField,removeRowButton); root.append(horizontalRemovalControls);
+    }
+
+    function render() {
+      renderTabs();renderCanvas();renderSelection();renderGridEditor();
+      document.getElementById("undoButton").disabled=undoStack.length===0;
+      document.getElementById("selectTool").classList.toggle("active-tool",activeTool==="select");
+      document.getElementById("drawTool").classList.toggle("active-tool",activeTool==="draw");
+    }
+
+    function setZoom(nextZoom) {
+      zoomLevel = Math.max(.5,Math.min(2.5,Math.round(nextZoom*100)/100));
+      rootSvg.style.width = (zoomLevel*100) + "%";
+      document.getElementById("zoomLevel").textContent = Math.round(zoomLevel*100) + "%";
+    }
+
+    document.getElementById("zoomOutButton").addEventListener("click",function(){setZoom(zoomLevel-.15);});
+    document.getElementById("zoomInButton").addEventListener("click",function(){setZoom(zoomLevel+.15);});
+    document.getElementById("zoomResetButton").addEventListener("click",function(){setZoom(1);});
+
+    function getCellFromEvent(event) {
+      const floor=getFloor();const point=rootSvg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
+      const local=point.matrixTransform(rootSvg.getScreenCTM().inverse());
+      const view=rootSvg.viewBox.baseVal;
+      const widthM=total(floor.colWidths);const heightM=total(floor.rowHeights);const scale=Math.min(900/widthM,650/heightM);const planWidth=widthM*scale;const planHeight=heightM*scale;const left=78+(900-planWidth)/2;const top=48+(650-planHeight)/2;
+      const xM=(local.x-left)/scale;const yM=(local.y-top)/scale;
+      if(xM<0||yM<0||xM>=widthM||yM>=heightM){return null;}
+      let col=0;let row=0;let sumX=0;let sumY=0;
+      while(col<floor.colWidths.length-1&&sumX+floor.colWidths[col]<=xM){sumX+=floor.colWidths[col];col+=1;}
+      while(row<floor.rowHeights.length-1&&sumY+floor.rowHeights[row]<=yM){sumY+=floor.rowHeights[row];row+=1;}
+      return {col:col,row:row,xM:xM,yM:yM};
+    }
+
+    rootSvg.addEventListener("pointerdown",function(event) {
+      if(!event.target.classList.contains("hit-area")){return;}
+      const cell=getCellFromEvent(event);if(!cell){return;}
+      if(activeTool==="draw"){dragStart=cell;dragCurrent=cell;rootSvg.setPointerCapture(event.pointerId);renderCanvas();}
+    });
+    rootSvg.addEventListener("pointermove",function(event) { if(!dragStart||activeTool!=="draw"){return;}dragCurrent=getCellFromEvent(event)||dragCurrent;renderCanvas(); });
+    rootSvg.addEventListener("pointerup",function(event) {
+      const cell=getCellFromEvent(event);
+      if(activeTool==="draw"&&dragStart&&cell){
+        const col=Math.min(dragStart.col,cell.col);const row=Math.min(dragStart.row,cell.row);const spanCols=Math.abs(dragStart.col-cell.col)+1;const spanRows=Math.abs(dragStart.row-cell.row)+1;
+        const type=document.getElementById("paintType").value;const name=document.getElementById("paintName").value.trim();
+        commit("Block drawn. Uncovered grid cells are blank blocks.",function(){const block={id:makeId(),type:type,name:name,col:col,row:row,spanCols:spanCols,spanRows:spanRows,doors:[],windows:[],stairStart:type==="stairs"};replaceRegion(getFloor(),col,row,spanCols,spanRows,block);selectedBlockId=block.id;selectedVirtualCell=null;});
+      }else if(activeTool==="select"&&cell){
+        const floor=getFloor();const occupancy=getOccupancy(floor);const block=blockAtPoint(floor,cell.row,cell.col,cell.xM,cell.yM,occupancy);selectedBlockId=block.virtual?null:block.id;selectedVirtualCell=block.virtual?{row:cell.row,col:cell.col}:null;render();
+      }
+      dragStart=null;dragCurrent=null;
+    });
+    rootSvg.addEventListener("pointercancel",function(){dragStart=null;dragCurrent=null;renderCanvas();});
+
+    document.getElementById("selectTool").addEventListener("click",function(){activeTool="select";document.getElementById("toolHelp").textContent="Click a block to edit it. Its footprint is shown in metres and grid cells.";render();});
+    document.getElementById("drawTool").addEventListener("click",function(){activeTool="draw";document.getElementById("toolHelp").textContent="Drag across one or more cells to draw a single rectangular block.";render();});
+    document.getElementById("undoButton").addEventListener("click",function(){if(!undoStack.length){return;}state=JSON.parse(undoStack.pop());selectedBlockId=null;selectedVirtualCell=null;saveState();render();document.getElementById("drawingStatus").textContent="Last edit undone.";});
+    document.getElementById("addColumnButton").addEventListener("click",function(){commit("Vertical grid line added.",function(){const floor=getFloor();floor.columns.push(nextColumnLabel(floor.columns.length));floor.colWidths.push(5.5);});});
+    document.getElementById("addRowButton").addEventListener("click",function(){commit("Horizontal grid line added.",function(){const floor=getFloor();floor.rows.push(String(9-floor.rows.length));floor.rowHeights.push(9);});});
+    function exportableState() {
+      const copy=JSON.parse(JSON.stringify(state));
+      Object.keys(copy.floors).forEach(function(floorName) {
+        const floor=copy.floors[floorName];const occupancy=getOccupancy(floor);
+        for(let row=0;row<floor.rowHeights.length;row+=1){
+          for(let col=0;col<floor.colWidths.length;col+=1){
+            if(!occupancy[row][col]){floor.blocks.push({id:makeId(),type:"blank",name:"",col:col,row:row,spanCols:1,spanRows:1,doors:[],windows:[],stairStart:false});}
+          }
+        }
+      });
+      return copy;
+    }
+
+    document.getElementById("exportButton").addEventListener("click",function(){const blob=new Blob([JSON.stringify(exportableState(),null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="building-floor-plan.json";link.click();window.setTimeout(function(){URL.revokeObjectURL(url);},1000);document.getElementById("drawingStatus").textContent="Plan JSON downloaded. Upload that file here when you are ready.";});
+    document.getElementById("importButton").addEventListener("click",function(){document.getElementById("fileInput").click();});
+    document.getElementById("fileInput").addEventListener("change",async function(event){const file=event.target.files&&event.target.files[0];if(!file){return;}try{const imported=normalizeImportedPlan(JSON.parse(await file.text()));commit("Plan JSON loaded.",function(){state=imported;activeFloor="2F";selectedBlockId=null;selectedVirtualCell=null;});}catch(error){document.getElementById("drawingStatus").textContent=error.message||"Could not read this plan JSON.";}event.target.value="";});
+    document.getElementById("resetButton").addEventListener("click",function(){if(!window.confirm("Reload the starter floor plans and discard the current browser copy? Download your JSON first if you want to keep your edits.")){return;}commit("Starter layout reloaded.",function(){state=makeStarterState();activeFloor="2F";selectedBlockId=null;selectedVirtualCell=null;});});
+
+    function nextColumnLabel(index) {
+      let label="";let n=index;
+      while(n>=0){label=String.fromCharCode(65+(n%26))+label;n=Math.floor(n/26)-1;}
+      return label;
+    }
+
+    state=loadState();
+    setZoom(zoomLevel);
+    render();
+  </script>
+</body>
+</html>
+
