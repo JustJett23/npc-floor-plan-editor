@@ -225,8 +225,13 @@ function makeRegions(floor) {
   return regions;
 }
 
+function isStairRegion(region) {
+  const block = region.block;
+  return block.type === "stairs" || block.type === "stair" || /\bstair(?:s|case)?\b/i.test(String(block.name || ""));
+}
+
 function createFloorTile(region) {
-  if (region.block.type === "blank" || region.block.type === "stairs") {
+  if (region.block.type === "blank" || isStairRegion(region)) {
     return;
   }
   const width = region.x1 - region.x0;
@@ -406,7 +411,7 @@ function collectWalls(regions) {
   }
 
   regions.forEach(function(region) {
-    if (region.block.type !== "stairs") {
+    if (!isStairRegion(region)) {
       return;
     }
     addStairOpening("horizontal",region.z0,region.x0,region.x1);
@@ -434,7 +439,7 @@ function collectWalls(regions) {
   }
 
   regions.forEach(function(region) {
-    if (region.block.type === "blank" || region.block.type === "stairs") {
+    if (region.block.type === "blank" || isStairRegion(region)) {
       return;
     }
     addEdge("horizontal",region.z0,region.x0,region.x1,edgeOpenings(region.block,"north","horizontal",region.x0,region.x1));
@@ -557,7 +562,7 @@ function buildFloor(data) {
   clearModel();
 
   regions.forEach(function(region) {
-    if (region.block.type === "stairs") {
+    if (isStairRegion(region)) {
       createStaircase(region);
       return;
     }
@@ -575,9 +580,13 @@ function buildFloor(data) {
   resizeRenderer();
 
   const hasRooms = regions.some(function(region) { return region.block.type !== "blank"; });
+  const stairCount = regions.filter(isStairRegion).length;
   setStatus(hasRooms
-    ? data.floorLabel + " · 3 m walls, 2.1 m doors, and default tinted windows."
+    ? data.floorLabel + " · 3 m walls, 2.1 m doors, default tinted windows, " + stairCount + " stair region" + (stairCount === 1 ? "" : "s") + " detected."
     : data.floorLabel + " is blank. Add blocks in 2D to create its 3D preview.");
+  if (hasRooms && stairCount === 0) {
+    setStatus(data.floorLabel + " · No stair regions detected. Set the block type to Stairs or include “stair” in its name.");
+  }
 }
 
 async function updateViewer(data) {
