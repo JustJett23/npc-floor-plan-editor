@@ -52,6 +52,8 @@
     .block-shape { stroke: #66717c; stroke-width: 1.2; }
     .block-room { fill: #e4eefb; }
     .block-restroom { fill: #e8f4ec; }
+    .block-restroom-female { fill: #f2bed1; }
+    .block-restroom-male { fill: #b8d6f2; }
     .block-office { fill: #fff0d8; }
     .block-hallway { fill: #e6f5f4; }
     .block-stairs { fill: #eee8fb; }
@@ -852,9 +854,18 @@
       return block.parts.find(function(part){return localX>=part.x-1e-8&&localX<=part.x+part.width+1e-8&&localY>=part.y-1e-8&&localY<=part.y+part.height+1e-8;})||block.parts[0];
     }
 
+    function restroomVariant(block) {
+      if(!block||block.type!=="restroom"){return null;}
+      const title=String(block.name||"");
+      const isFemale=/\b(f|female|women|woman|girls?)\b/i.test(title);
+      const isMale=/\b(m|male|men|man|boys?)\b/i.test(title);
+      return isFemale&&!isMale?"female":isMale&&!isFemale?"male":null;
+    }
+
     function drawBlockVisual(block,x,y,width,height,scale,isSelected) {
       const sizeText=(width/scale).toFixed(2)+" m × "+(height/scale).toFixed(2)+" m";
-      const rect=svgNode("rect",{x:x,y:y,width:width,height:height,rx:1,class:"block-shape block-"+block.type+(isSelected?" block-selected":"")});
+      const restroomClass=restroomVariant(block);
+      const rect=svgNode("rect",{x:x,y:y,width:width,height:height,rx:1,class:"block-shape block-"+block.type+(restroomClass?" block-restroom-"+restroomClass:"")+(isSelected?" block-selected":"")});
       const title=svgNode("title",{}); title.textContent=(block.name||TYPE_LABELS[block.type])+" · "+sizeText; rect.append(title); rootSvg.append(rect);
       if(!block.mergeGroupId){drawBlockLabel(rootSvg,block,x,y,width,height);}
       if(block.type==="stairs"){drawStair(rootSvg,block,x,y,width,height);}
@@ -1293,9 +1304,11 @@
           if(first.block.mergeGroupId!==second.block.mergeGroupId||!sameMergeIdentity(first.block,second.block)){continue;}
           const edge=sharedRectEdge(first.rect,second.rect);
           if(!edge){continue;}
+          const variant=restroomVariant(first.block);
+          const seamFill=variant==="female"?"#f2bed1":variant==="male"?"#b8d6f2":fillByType[first.block.type]||"#fff";
           const line=edge.axis==="vertical"
-            ?svgNode("line",{x1:left+edge.coordinate*scale,y1:top+edge.start*scale,x2:left+edge.coordinate*scale,y2:top+edge.end*scale,class:"merge-seam",stroke:fillByType[first.block.type]||"#fff"})
-            :svgNode("line",{x1:left+edge.start*scale,y1:top+edge.coordinate*scale,x2:left+edge.end*scale,y2:top+edge.coordinate*scale,class:"merge-seam",stroke:fillByType[first.block.type]||"#fff"});
+            ?svgNode("line",{x1:left+edge.coordinate*scale,y1:top+edge.start*scale,x2:left+edge.coordinate*scale,y2:top+edge.end*scale,class:"merge-seam",stroke:seamFill})
+            :svgNode("line",{x1:left+edge.start*scale,y1:top+edge.coordinate*scale,x2:left+edge.end*scale,y2:top+edge.coordinate*scale,class:"merge-seam",stroke:seamFill});
           rootSvg.append(line);
         }
       }
@@ -1764,7 +1777,7 @@
     setZoom(zoomLevel);
     render();
   </script>
-  <script type="module" src="./floor-plan-3d.js?v=20261213-open-wall-sides"></script>
+  <script type="module" src="./floor-plan-3d.js?v=20261213-restroom-colors"></script>
 </body>
 </html>
 

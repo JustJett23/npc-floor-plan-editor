@@ -46,6 +46,13 @@ function clamp(value, minimum, maximum) {
   return Math.max(minimum, Math.min(maximum, value));
 }
 
+function restroomVariant(name) {
+  const title = String(name || "");
+  const isFemale = /\b(f|female|women|woman|girls?)\b/i.test(title);
+  const isMale = /\b(m|male|men|man|boys?)\b/i.test(title);
+  return isFemale && !isMale ? "female" : isMale && !isFemale ? "male" : null;
+}
+
 function sum(values) {
   return values.reduce(function(total, value) { return total + value; }, 0);
 }
@@ -76,6 +83,8 @@ function createMaterials() {
   Object.keys(BLOCK_COLORS).forEach(function(type) {
     blockMaterials[type] = new three.MeshStandardMaterial({color:BLOCK_COLORS[type],roughness:.92});
   });
+  blockMaterials.restroomFemale = new three.MeshStandardMaterial({color:0xf2bed1,roughness:.92});
+  blockMaterials.restroomMale = new three.MeshStandardMaterial({color:0xb8d6f2,roughness:.92});
 
   return {
     blocks: blockMaterials,
@@ -236,7 +245,9 @@ function createFloorTile(region) {
   }
   const width = region.x1 - region.x0;
   const depth = region.z1 - region.z0;
-  const tile = new three.Mesh(new three.PlaneGeometry(width,depth),materials.blocks[region.block.type] || materials.blocks.room);
+  const variant=region.block.type==="restroom"?restroomVariant(region.block.name):null;
+  const materialKey=variant?"restroom"+variant[0].toUpperCase()+variant.slice(1):region.block.type;
+  const tile = new three.Mesh(new three.PlaneGeometry(width,depth),materials.blocks[materialKey] || materials.blocks.room);
   tile.rotation.x = -Math.PI / 2;
   tile.position.set((region.x0 + region.x1) / 2,-.035,(region.z0 + region.z1) / 2);
   modelGroup.add(tile);
