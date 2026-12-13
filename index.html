@@ -592,6 +592,7 @@
     function normalizeEditableBlock(block) {
       const normalized={id:String(block.id||makeId()),type:block.type,name:String(block.name||""),stairStart:block.type==="stairs"?block.stairStart!==false:Boolean(block.stairStart),stairEnd:block.type==="stairs"?block.stairEnd!==false:Boolean(block.stairEnd),stairDirection:block.stairDirection==="down"?"down":"up",stairStartSide:SIDE_LABELS[block.stairStartSide]?block.stairStartSide:"south",stairEndSide:SIDE_LABELS[block.stairEndSide]?block.stairEndSide:"north",doors:Array.isArray(block.doors)?block.doors.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[],windows:Array.isArray(block.windows)?block.windows.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[]};
       if(block.mergeGroupId){normalized.mergeGroupId=String(block.mergeGroupId);}
+      if(block.mergeGroupName){normalized.mergeGroupName=String(block.mergeGroupName);}
       return normalized;
     }
 
@@ -813,7 +814,7 @@
       const sizeText=(width/scale).toFixed(2)+" m × "+(height/scale).toFixed(2)+" m";
       const rect=svgNode("rect",{x:x,y:y,width:width,height:height,rx:1,class:"block-shape block-"+block.type+(isSelected?" block-selected":"")});
       const title=svgNode("title",{}); title.textContent=(block.name||TYPE_LABELS[block.type])+" · "+sizeText; rect.append(title); rootSvg.append(rect);
-      drawBlockLabel(rootSvg,block,x,y,width,height);
+      if(!block.mergeGroupId){drawBlockLabel(rootSvg,block,x,y,width,height);}
       if(block.type==="stairs"){drawStair(rootSvg,block,x,y,width,height);}
       drawOpenings(rootSvg,block,x,y,width,height,scale);
     }
@@ -987,7 +988,9 @@
       const mergeHeading=document.createElement("h3");mergeHeading.textContent="Merge adjacent blocks or halves";panel.append(mergeHeading);
       const mergeButton=document.createElement("button");mergeButton.type="button";mergeButton.textContent="Merge matching neighbors";mergeButton.disabled=block.type==="blank";
       mergeButton.addEventListener("click",function(){mergeSelectedBlocks(block.id);});panel.append(mergeButton);
-      const mergeHelp=document.createElement("p");mergeHelp.className="help";mergeHelp.style.margin="5px 0 8px";mergeHelp.textContent="Joins touching pieces with the same type and room name. Their shared line disappears; different rooms stay separate.";panel.append(mergeHelp);
+      const separateButton=document.createElement("button");separateButton.type="button";separateButton.textContent="Separate merged blocks";separateButton.disabled=!block.mergeGroupId;
+      separateButton.addEventListener("click",function(){separateMergedBlocks(block.id);});panel.append(separateButton);
+      const mergeHelp=document.createElement("p");mergeHelp.className="help";mergeHelp.style.margin="5px 0 8px";mergeHelp.textContent="Merges touching blocks with the same type and name into one labeled shape. Separate reverses the merge.";panel.append(mergeHelp);
       const editor = document.createElement("div");
       const type = typeSelect(block.type);
       const name = textInput(block.name);
@@ -1205,37 +1208,17 @@
       return component.length>1?component:null;
     }
 
-    function removeOpeningsOnSharedEdge(block,side,rect,edge) {
-      ["doors","windows"].forEach(function(property){
-        block[property]=(block[property]||[]).filter(function(opening){
-          if(opening.side!==side){return true;}
-          const alongVertical=side==="east"||side==="west";
-          const regionStart=alongVertical?rect.y:rect.x;
-          const regionLength=alongVertical?rect.height:rect.width;
-          const rawPosition=Number(opening.position);const position=Math.max(0,Math.min(1,Number.isFinite(rawPosition)?rawPosition:.5));
-          const center=regionStart+position*regionLength;const halfWidth=Math.max(0,Number(opening.width)||0)*.5;
-          return center+halfWidth<=edge.start+1e-8||center-halfWidth>=edge.end-1e-8;
-        });
-      });
-    }
-
     function assignMergeGroup(floor,component) {
       const existingIds=new Set(component.map(function(region){return region.block.mergeGroupId;}).filter(Boolean));
       const mergeGroupId=existingIds.values().next().value||makeId();
-      component.forEach(function(region){region.block.mergeGroupId=mergeGroupId;});
-      for(let firstIndex=0;firstIndex<component.length;firstIndex+=1){
-        for(let secondIndex=firstIndex+1;secondIndex<component.length;secondIndex+=1){
-          const first=component[firstIndex];const second=component[secondIndex];const edge=sharedRectEdge(first.rect,second.rect);
-          if(!edge){continue;}
-          const firstSide=edge.axis==="vertical"?(Math.abs(first.rect.x+first.rect.width-edge.coordinate)<1e-8?"east":"west"):(Math.abs(first.rect.y+first.rect.height-edge.coordinate)<1e-8?"south":"north");
-          const secondSide=firstSide==="east"?"west":firstSide==="west"?"east":firstSide==="south"?"north":"south";
-          removeOpeningsOnSharedEdge(first.block,firstSide,first.rect,edge);
-          removeOpeningsOnSharedEdge(second.block,secondSide,second.rect,edge);
+      const mergeGroupName=mergeBaseName(component[0].block.name);
+      const componentBlocks=new Set(component.map(function(region){return region.block;}));
+      mergeRegions(floor).forEach(function(region){
+        if(componentBlocks.has(region.block)||existingIds.has(region.block.mergeGroupId)){
+          region.block.mergeGroupId=mergeGroupId;
+          region.block.mergeGroupName=mergeGroupName;
         }
-      }
-      if(existingIds.size>1){
-        mergeRegions(floor).forEach(function(region){if(existingIds.has(region.block.mergeGroupId)){region.block.mergeGroupId=mergeGroupId;}});
-      }
+      });
       return mergeGroupId;
     }
 
@@ -1259,6 +1242,7 @@
 
     function drawMergedBoundaries(floor,scale,left,top) {
       const regions=mergeRegions(floor).filter(function(region){return Boolean(region.block.mergeGroupId);});
+      const drawnLabels=new Set();
       regions.forEach(function(region){
         const group=regions.filter(function(candidate){return candidate.block.mergeGroupId===region.block.mergeGroupId&&sameMergeIdentity(region.block,candidate.block);});
         const rect=region.rect;
@@ -1291,7 +1275,35 @@
           });
         });
         const x=left+rect.x*scale;const y=top+rect.y*scale;
-        drawOpenings(rootSvg,region.block,x,y,rect.width*scale,rect.height*scale,scale);
+        const visibleOpenings=Object.assign({},region.block,{
+          doors:(region.block.doors||[]).filter(function(opening){return !openingTouchesMergedSeam(region,opening,group);}),
+          windows:(region.block.windows||[]).filter(function(opening){return !openingTouchesMergedSeam(region,opening,group);})
+        });
+        drawOpenings(rootSvg,visibleOpenings,x,y,rect.width*scale,rect.height*scale,scale);
+        if(!drawnLabels.has(region.block.mergeGroupId)){
+          drawnLabels.add(region.block.mergeGroupId);
+          const labelRegion=group.reduce(function(largest,candidate){
+            return candidate.rect.width*candidate.rect.height>largest.rect.width*largest.rect.height?candidate:largest;
+          },group[0]);
+          const labelBlock=Object.assign({},labelRegion.block,{name:labelRegion.block.mergeGroupName||mergeBaseName(labelRegion.block.name)});
+          drawBlockLabel(rootSvg,labelBlock,left+labelRegion.rect.x*scale,top+labelRegion.rect.y*scale,labelRegion.rect.width*scale,labelRegion.rect.height*scale);
+        }
+      });
+    }
+
+    function openingTouchesMergedSeam(region,opening,group) {
+      const vertical=opening.side==="east"||opening.side==="west";
+      const axis=vertical?"vertical":"horizontal";
+      const rect=region.rect;
+      const coordinate=opening.side==="north"?rect.y:opening.side==="south"?rect.y+rect.height:opening.side==="west"?rect.x:rect.x+rect.width;
+      const regionStart=vertical?rect.y:rect.x;
+      const regionLength=vertical?rect.height:rect.width;
+      const rawPosition=Number(opening.position);const position=Math.max(0,Math.min(1,Number.isFinite(rawPosition)?rawPosition:.5));
+      const center=regionStart+position*regionLength;const halfWidth=Math.max(0,Number(opening.width)||0)*.5;
+      return group.some(function(candidate){
+        if(candidate===region){return false;}
+        const edge=sharedRectEdge(rect,candidate.rect);
+        return Boolean(edge&&edge.axis===axis&&Math.abs(edge.coordinate-coordinate)<1e-8&&Math.min(center+halfWidth,edge.end)-Math.max(center-halfWidth,edge.start)>1e-8);
       });
     }
 
@@ -1399,46 +1411,26 @@
       const context=findBlockContext(blockId);
       if(!context){document.getElementById("drawingStatus").textContent="Select a block or half-block first.";return;}
       const floor=getFloor();
-      if(context.isPart){
-        const localPlan=findLocalPartMergePlan(context.parent,context.block.id);
-        if(!localPlan){
-          const component=findAdjacentMergeComponent(floor,context);
-          if(!component){document.getElementById("drawingStatus").textContent="No touching block with the same type and name can be merged here.";return;}
-          const mergedCount=component.length-1;
-          commit("",function(){assignMergeGroup(floor,component);selectedBlockId=context.block.id;selectedVirtualCell=null;});
-          document.getElementById("drawingStatus").textContent="Merged " + (mergedCount+1) + " connected matching pieces. Their shared lines are gone; other rooms are unchanged.";
-          return;
-        }
-        let mergedCount=localPlan.mergeCount;
-        commit("",function(){
-          const parentIndex=floor.blocks.findIndex(function(block){return block.id===context.parent.id;});
-          if(parentIndex<0){return;}
-          const parent=floor.blocks[parentIndex];
-          if(localPlan.collapsedPart){
-            const mergedParent=Object.assign({},parent,normalizeEditableBlock(localPlan.collapsedPart),{id:parent.id,col:parent.col,row:parent.row,spanCols:parent.spanCols,spanRows:parent.spanRows});
-            delete mergedParent.parts;floor.blocks[parentIndex]=mergedParent;selectedBlockId=mergedParent.id;
-            const wholePlan=findWholeBlockMergePlan(floor,mergedParent.id);
-            if(wholePlan){mergedCount+=wholePlan.blocksToMerge.length-1;applyWholeBlockMerge(floor,wholePlan);}
-          }else{
-            parent.parts=localPlan.parts;selectedBlockId=localPlan.selectedPartId;
-          }
-          selectedVirtualCell=null;
-        });
-        document.getElementById("drawingStatus").textContent="Merged " + mergedCount + " matching half-block seam" + (mergedCount===1?"":"s") + ".";
-        return;
-      }
-      const wholePlan=findWholeBlockMergePlan(floor,blockId);
-      if(!wholePlan){
-        const component=findAdjacentMergeComponent(floor,context);
-        if(!component){document.getElementById("drawingStatus").textContent="No touching block with the same type and name can be merged here.";return;}
-        const mergedCount=component.length-1;
-        commit("",function(){assignMergeGroup(floor,component);selectedBlockId=context.block.id;selectedVirtualCell=null;});
-        document.getElementById("drawingStatus").textContent="Merged " + (mergedCount+1) + " connected matching pieces. Their shared lines are gone; other rooms are unchanged.";
-        return;
-      }
-      const mergedCount=wholePlan.blocksToMerge.length-1;
-      commit("",function(){applyWholeBlockMerge(floor,wholePlan);selectedBlockId=wholePlan.mergedBlock.id;selectedVirtualCell=null;});
-      document.getElementById("drawingStatus").textContent="Merged " + (mergedCount+1) + " matching blocks; their shared lines are gone.";
+      const component=findAdjacentMergeComponent(floor,context);
+      if(!component){document.getElementById("drawingStatus").textContent="No touching block with the same type and name can be merged here.";return;}
+      const mergedCount=component.length-1;
+      commit("",function(){assignMergeGroup(floor,component);selectedBlockId=context.block.id;selectedVirtualCell=null;});
+      document.getElementById("drawingStatus").textContent="Merged " + (mergedCount+1) + " matching blocks. Their names are combined and shared lines are hidden.";
+    }
+
+    function separateMergedBlocks(blockId) {
+      const context=findBlockContext(blockId);
+      if(!context||!context.block.mergeGroupId){document.getElementById("drawingStatus").textContent="Select a merged block to separate it.";return;}
+      const floor=getFloor();
+      const groupId=context.block.mergeGroupId;
+      const members=mergeRegions(floor).filter(function(region){return region.block.mergeGroupId===groupId;});
+      if(members.length<2){document.getElementById("drawingStatus").textContent="This block has no other merged pieces to separate.";return;}
+      commit("",function(){
+        members.forEach(function(region){delete region.block.mergeGroupId;delete region.block.mergeGroupName;});
+        selectedBlockId=context.block.id;
+        selectedVirtualCell=null;
+      });
+      document.getElementById("drawingStatus").textContent="Separated " + members.length + " blocks. Each block has its own name and openings again.";
     }
 
     function removePickedBay(axis,index) {
