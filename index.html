@@ -632,6 +632,7 @@
       undoStack.push(JSON.stringify(state));
       if (undoStack.length > 40) { undoStack.shift(); }
       action();
+      Object.values(state.floors).forEach(normalizeMergeGroups);
       saveState();
       render();
       if (message) { document.getElementById("drawingStatus").textContent = message; }
@@ -1155,6 +1156,33 @@
       return regions;
     }
 
+    function normalizeMergeGroups(floor) {
+      const regions=mergeRegions(floor);
+      const mergeGroupIds=new Set(regions.map(function(region){return region.block.mergeGroupId;}).filter(Boolean));
+      mergeGroupIds.forEach(function(mergeGroupId){
+        const members=regions.filter(function(region){return region.block.mergeGroupId===mergeGroupId&&region.block.type!=="blank";});
+        regions.filter(function(region){return region.block.mergeGroupId===mergeGroupId;}).forEach(function(region){delete region.block.mergeGroupId;});
+        const visited=new Set();
+        let keptOriginalId=false;
+        members.forEach(function(start){
+          if(visited.has(start)){return;}
+          const component=[start];
+          visited.add(start);
+          for(let index=0;index<component.length;index+=1){
+            members.forEach(function(candidate){
+              if(visited.has(candidate)||!sameMergeIdentity(component[index].block,candidate.block)||!component.some(function(member){return Boolean(sharedRectEdge(member.rect,candidate.rect));})){return;}
+              visited.add(candidate);
+              component.push(candidate);
+            });
+          }
+          if(component.length<2){return;}
+          const componentId=keptOriginalId?makeId():mergeGroupId;
+          keptOriginalId=true;
+          component.forEach(function(region){region.block.mergeGroupId=componentId;});
+        });
+      });
+    }
+
     function findAdjacentMergeComponent(floor,context) {
       const regions=mergeRegions(floor);
       const selected=regions.find(function(region){return region.block.id===context.block.id&&region.owner.id===(context.isPart?context.parent.id:context.block.id);});
@@ -1218,7 +1246,7 @@
         const first=regions[firstIndex];
         for(let secondIndex=firstIndex+1;secondIndex<regions.length;secondIndex+=1){
           const second=regions[secondIndex];
-          if(first.block.mergeGroupId!==second.block.mergeGroupId){continue;}
+          if(first.block.mergeGroupId!==second.block.mergeGroupId||!sameMergeIdentity(first.block,second.block)){continue;}
           const edge=sharedRectEdge(first.rect,second.rect);
           if(!edge){continue;}
           const line=edge.axis==="vertical"
@@ -1232,7 +1260,7 @@
     function drawMergedBoundaries(floor,scale,left,top) {
       const regions=mergeRegions(floor).filter(function(region){return Boolean(region.block.mergeGroupId);});
       regions.forEach(function(region){
-        const group=regions.filter(function(candidate){return candidate.block.mergeGroupId===region.block.mergeGroupId;});
+        const group=regions.filter(function(candidate){return candidate.block.mergeGroupId===region.block.mergeGroupId&&sameMergeIdentity(region.block,candidate.block);});
         const rect=region.rect;
         const sides=[
           {side:"north",axis:"horizontal",coordinate:rect.y,start:rect.x,end:rect.x+rect.width},

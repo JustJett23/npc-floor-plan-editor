@@ -301,7 +301,7 @@ function collectMergedSeams(regions) {
 
     for (let secondIndex = firstIndex + 1; secondIndex < regions.length; secondIndex += 1) {
       const second = regions[secondIndex];
-      if (second.block.mergeGroupId !== groupId) {
+      if (second.block.mergeGroupId !== groupId || !sameMergeIdentity(first.block,second.block)) {
         continue;
       }
       const edge = sharedRegionEdge(first,second);
