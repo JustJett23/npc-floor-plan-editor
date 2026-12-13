@@ -255,18 +255,111 @@ function edgeOpenings(block, side, orientation, start, end) {
   return openings;
 }
 
+function mergeBaseName(name) {
+  return String(name || "").trim().replace(/\s*·\s*(left|right|top|bottom)\s+half\s*$/i,"").trim();
+}
+
+function sameMergeIdentity(first,second) {
+  if (!first || !second || first.type !== second.type || first.type === "blank") {
+    return false;
+  }
+  return mergeBaseName(first.name).toLocaleLowerCase() === mergeBaseName(second.name).toLocaleLowerCase();
+}
+
+function sharedRegionEdge(first,second) {
+  const epsilon = 1e-8;
+  let start;
+  let end;
+
+  if (Math.abs(first.x1 - second.x0) < epsilon || Math.abs(second.x1 - first.x0) < epsilon) {
+    start = Math.max(first.z0,second.z0);
+    end = Math.min(first.z1,second.z1);
+    if (end > start) {
+      return {orientation:"vertical",coordinate:Math.abs(first.x1 - second.x0) < epsilon ? first.x1 : second.x1,start:start,end:end};
+    }
+  }
+
+  if (Math.abs(first.z1 - second.z0) < epsilon || Math.abs(second.z1 - first.z0) < epsilon) {
+    start = Math.max(first.x0,second.x0);
+    end = Math.min(first.x1,second.x1);
+    if (end > start) {
+      return {orientation:"horizontal",coordinate:Math.abs(first.z1 - second.z0) < epsilon ? first.z1 : second.z1,start:start,end:end};
+    }
+  }
+
+  return null;
+}
+
+function collectMergedSeams(regions) {
+  const seams = new Map();
+  for (let firstIndex = 0; firstIndex < regions.length; firstIndex += 1) {
+    const first = regions[firstIndex];
+    const groupId = first.block.mergeGroupId;
+    if (!groupId) {
+      continue;
+    }
+
+    for (let secondIndex = firstIndex + 1; secondIndex < regions.length; secondIndex += 1) {
+      const second = regions[secondIndex];
+      if (second.block.mergeGroupId !== groupId || !sameMergeIdentity(first.block,second.block)) {
+        continue;
+      }
+      const edge = sharedRegionEdge(first,second);
+      if (!edge) {
+        continue;
+      }
+      const key = edge.orientation + ":" + edge.coordinate.toFixed(4);
+      if (!seams.has(key)) {
+        seams.set(key,[]);
+      }
+      seams.get(key).push({start:edge.start,end:edge.end});
+    }
+  }
+  return seams;
+}
+
+function subtractMergedSeams(start,end,seams) {
+  let visibleSegments = [{start:start,end:end}];
+  seams.forEach(function(seam) {
+    const nextSegments = [];
+    visibleSegments.forEach(function(segment) {
+      const overlapStart = Math.max(segment.start,seam.start);
+      const overlapEnd = Math.min(segment.end,seam.end);
+      if (overlapEnd - overlapStart < .001) {
+        nextSegments.push(segment);
+        return;
+      }
+      if (overlapStart - segment.start >= .001) {
+        nextSegments.push({start:segment.start,end:overlapStart});
+      }
+      if (segment.end - overlapEnd >= .001) {
+        nextSegments.push({start:overlapEnd,end:segment.end});
+      }
+    });
+    visibleSegments = nextSegments;
+  });
+  return visibleSegments;
+}
+
 function collectWalls(regions) {
   const groups = new Map();
+  const mergedSeams = collectMergedSeams(regions);
 
   function addEdge(orientation,coordinate,start,end,openings) {
     if (end - start < .001) {
       return;
     }
     const key = orientation + ":" + coordinate.toFixed(4);
-    if (!groups.has(key)) {
-      groups.set(key,{orientation:orientation,coordinate:coordinate,segments:[]});
-    }
-    groups.get(key).segments.push({start:start,end:end,openings:openings});
+    const visibleSegments = subtractMergedSeams(start,end,mergedSeams.get(key) || []);
+    visibleSegments.forEach(function(segment) {
+      if (!groups.has(key)) {
+        groups.set(key,{orientation:orientation,coordinate:coordinate,segments:[]});
+      }
+      const segmentOpenings = openings.filter(function(opening) {
+        return opening.center >= segment.start - .0001 && opening.center <= segment.end + .0001;
+      });
+      groups.get(key).segments.push({start:segment.start,end:segment.end,openings:segmentOpenings});
+    });
   }
 
   regions.forEach(function(region) {
