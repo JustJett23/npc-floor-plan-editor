@@ -374,6 +374,33 @@ function collectMergedSeams(regions) {
   return seams;
 }
 
+function collectWallSideSegments(regions,property) {
+  const segmentsByEdge = new Map();
+  const sideEdges = {
+    north:function(region) { return {orientation:"horizontal",coordinate:region.z0,start:region.x0,end:region.x1}; },
+    east:function(region) { return {orientation:"vertical",coordinate:region.x1,start:region.z0,end:region.z1}; },
+    south:function(region) { return {orientation:"horizontal",coordinate:region.z1,start:region.x0,end:region.x1}; },
+    west:function(region) { return {orientation:"vertical",coordinate:region.x0,start:region.z0,end:region.z1}; }
+  };
+
+  regions.forEach(function(region) {
+    (region.block[property] || []).forEach(function(side) {
+      const edgeFactory = sideEdges[side];
+      if (!edgeFactory) {
+        return;
+      }
+      const edge = edgeFactory(region);
+      const key = edge.orientation + ":" + edge.coordinate.toFixed(4);
+      if (!segmentsByEdge.has(key)) {
+        segmentsByEdge.set(key,[]);
+      }
+      segmentsByEdge.get(key).push({start:edge.start,end:edge.end});
+    });
+  });
+
+  return segmentsByEdge;
+}
+
 function subtractMergedSeams(start,end,seams) {
   let visibleSegments = [{start:start,end:end}];
   seams.forEach(function(seam) {
@@ -397,9 +424,34 @@ function subtractMergedSeams(start,end,seams) {
   return visibleSegments;
 }
 
+function excludeWallOverrides(hiddenSegments,addedSegments) {
+  let remaining = hiddenSegments.slice();
+  addedSegments.forEach(function(added) {
+    const next = [];
+    remaining.forEach(function(hidden) {
+      const overlapStart = Math.max(hidden.start,added.start);
+      const overlapEnd = Math.min(hidden.end,added.end);
+      if (overlapEnd - overlapStart < .001) {
+        next.push(hidden);
+        return;
+      }
+      if (overlapStart - hidden.start >= .001) {
+        next.push({start:hidden.start,end:overlapStart});
+      }
+      if (hidden.end - overlapEnd >= .001) {
+        next.push({start:overlapEnd,end:hidden.end});
+      }
+    });
+    remaining = next;
+  });
+  return remaining;
+}
+
 function collectWalls(regions) {
   const groups = new Map();
   const mergedSeams = collectMergedSeams(regions);
+  const removedWalls = collectWallSideSegments(regions,"openWalls");
+  const addedWalls = collectWallSideSegments(regions,"addedWalls");
   const stairOpenings = new Map();
 
   function addStairOpening(orientation,coordinate,start,end) {
@@ -425,8 +477,9 @@ function collectWalls(regions) {
       return;
     }
     const key = orientation + ":" + coordinate.toFixed(4);
-    const hiddenSegments = (mergedSeams.get(key) || []).concat(stairOpenings.get(key) || []);
-    const visibleSegments = subtractMergedSeams(start,end,hiddenSegments);
+    const hiddenSegments = (mergedSeams.get(key) || []).concat(stairOpenings.get(key) || [],removedWalls.get(key) || []);
+    const effectiveHiddenSegments = excludeWallOverrides(hiddenSegments,addedWalls.get(key) || []);
+    const visibleSegments = subtractMergedSeams(start,end,effectiveHiddenSegments);
     visibleSegments.forEach(function(segment) {
       if (!groups.has(key)) {
         groups.set(key,{orientation:orientation,coordinate:coordinate,segments:[]});
@@ -439,13 +492,22 @@ function collectWalls(regions) {
   }
 
   regions.forEach(function(region) {
-    if (region.block.type === "blank" || isStairRegion(region)) {
+    if (region.block.type === "blank") {
       return;
     }
-    addEdge("horizontal",region.z0,region.x0,region.x1,edgeOpenings(region.block,"north","horizontal",region.x0,region.x1));
-    addEdge("horizontal",region.z1,region.x0,region.x1,edgeOpenings(region.block,"south","horizontal",region.x0,region.x1));
-    addEdge("vertical",region.x0,region.z0,region.z1,edgeOpenings(region.block,"west","vertical",region.z0,region.z1));
-    addEdge("vertical",region.x1,region.z0,region.z1,edgeOpenings(region.block,"east","vertical",region.z0,region.z1));
+    const addedWallsForBlock = new Set(region.block.addedWalls || []);
+    if (!isStairRegion(region) || addedWallsForBlock.has("north")) {
+      addEdge("horizontal",region.z0,region.x0,region.x1,edgeOpenings(region.block,"north","horizontal",region.x0,region.x1));
+    }
+    if (!isStairRegion(region) || addedWallsForBlock.has("south")) {
+      addEdge("horizontal",region.z1,region.x0,region.x1,edgeOpenings(region.block,"south","horizontal",region.x0,region.x1));
+    }
+    if (!isStairRegion(region) || addedWallsForBlock.has("west")) {
+      addEdge("vertical",region.x0,region.z0,region.z1,edgeOpenings(region.block,"west","vertical",region.z0,region.z1));
+    }
+    if (!isStairRegion(region) || addedWallsForBlock.has("east")) {
+      addEdge("vertical",region.x1,region.z0,region.z1,edgeOpenings(region.block,"east","vertical",region.z0,region.z1));
+    }
   });
 
   const walls = [];

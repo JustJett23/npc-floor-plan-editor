@@ -60,6 +60,9 @@
     .merge-seam { fill: none; pointer-events: none; stroke-linecap: square; stroke-width: 4; }
     .merged-boundary { fill: none; pointer-events: none; stroke: #66717c; stroke-width: 1.6; }
     .merged-boundary-selected { stroke: #d04a00; stroke-width: 3; }
+    .removed-wall-gap { fill: none; pointer-events: none; stroke: #fff; stroke-linecap: square; stroke-width: 5; }
+    .added-wall-line { fill: none; pointer-events: none; stroke: #66717c; stroke-width: 1.6; }
+    .added-wall-line-selected { stroke: #d04a00; stroke-width: 3; }
     .block-selected { stroke: #d04a00; stroke-width: 3; }
     .block-label { fill: #20252b; font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
     .blank-label { fill: #7c8791; font-size: 10px; font-weight: 400; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
@@ -591,6 +594,8 @@
 
     function normalizeEditableBlock(block) {
       const normalized={id:String(block.id||makeId()),type:block.type,name:String(block.name||""),stairStart:block.type==="stairs"?block.stairStart!==false:Boolean(block.stairStart),stairEnd:block.type==="stairs"?block.stairEnd!==false:Boolean(block.stairEnd),stairDirection:block.stairDirection==="down"?"down":"up",stairStartSide:SIDE_LABELS[block.stairStartSide]?block.stairStartSide:"south",stairEndSide:SIDE_LABELS[block.stairEndSide]?block.stairEndSide:"north",doors:Array.isArray(block.doors)?block.doors.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[],windows:Array.isArray(block.windows)?block.windows.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[]};
+      normalized.openWalls=Array.isArray(block.openWalls)?Array.from(new Set(block.openWalls.filter(function(side){return Object.prototype.hasOwnProperty.call(SIDE_LABELS,side);}))) : [];
+      normalized.addedWalls=Array.isArray(block.addedWalls)?Array.from(new Set(block.addedWalls.filter(function(side){return Object.prototype.hasOwnProperty.call(SIDE_LABELS,side);}))) : [];
       if(block.mergeGroupId){normalized.mergeGroupId=String(block.mergeGroupId);}
       if(block.mergeGroupName){normalized.mergeGroupName=String(block.mergeGroupName);}
       return normalized;
@@ -663,6 +668,43 @@
     function getBlock(blockId) {
       const context=findBlockContext(blockId);
       return context ? context.block : null;
+    }
+
+    function setWallSide(blockId,side,removeWall) {
+      const context=findBlockContext(blockId);
+      if(!context){return;}
+      const floor=getFloor();
+      const selected=mergeRegions(floor).find(function(region){return region.block.id===blockId;});
+      if(!selected){return;}
+      const rect=selected.rect;
+      const sideEdge={
+        north:{axis:"horizontal",coordinate:rect.y},
+        south:{axis:"horizontal",coordinate:rect.y+rect.height},
+        west:{axis:"vertical",coordinate:rect.x},
+        east:{axis:"vertical",coordinate:rect.x+rect.width}
+      }[side];
+      const opposite={north:"south",south:"north",west:"east",east:"west"}[side];
+      const sharedTargets=mergeRegions(floor).filter(function(region){
+        if(region.block.id===blockId){return false;}
+        const edge=sharedRectEdge(rect,region.rect);
+        return Boolean(edge&&edge.axis===sideEdge.axis&&Math.abs(edge.coordinate-sideEdge.coordinate)<1e-8);
+      }).map(function(region){return {block:region.block,side:opposite};});
+      const targets=[{block:selected.block,side:side}].concat(sharedTargets);
+      const sideName=SIDE_LABELS[side].split(" / ")[1].toLowerCase();
+      commit((removeWall?"Removed ":"Added ")+sideName+" wall side.",function(){
+        targets.forEach(function(target){
+          const openWalls=new Set(target.block.openWalls||[]);
+          const addedWalls=new Set(target.block.addedWalls||[]);
+          if(removeWall){openWalls.add(target.side);addedWalls.delete(target.side);}
+          else{openWalls.delete(target.side);}
+          target.block.openWalls=Array.from(openWalls);
+          target.block.addedWalls=Array.from(addedWalls);
+        });
+        if(!removeWall){
+          const selectedBlock=getBlock(blockId);
+          if(selectedBlock){selectedBlock.addedWalls=Array.from(new Set([...(selectedBlock.addedWalls||[]),side]));}
+        }
+      });
     }
 
     function getOccupancy(floor) {
@@ -872,6 +914,8 @@
       rootSvg.append(svgNode("rect",{x:left,y:top,width:planWidth,height:planHeight,fill:"none",class:"axis-line"}));
       drawMergedSeams(floor,scale,left,top);
       drawMergedBoundaries(floor,scale,left,top);
+      drawRemovedWallGaps(floor,scale,left,top);
+      drawAddedWallLines(floor,scale,left,top);
 
       for (let row = 0; row < floor.rowHeights.length; row += 1) {
         for (let col = 0; col < floor.colWidths.length; col += 1) {
@@ -991,6 +1035,22 @@
       const separateButton=document.createElement("button");separateButton.type="button";separateButton.textContent="Separate merged blocks";separateButton.disabled=!block.mergeGroupId;
       separateButton.addEventListener("click",function(){separateMergedBlocks(block.id);});panel.append(separateButton);
       const mergeHelp=document.createElement("p");mergeHelp.className="help";mergeHelp.style.margin="5px 0 8px";mergeHelp.textContent="Merges touching blocks with the same type and name into one labeled shape. Separate reverses the merge.";panel.append(mergeHelp);
+      const wallHeading=document.createElement("h3");wallHeading.textContent="Remove wall sides";panel.append(wallHeading);
+      const wallControls=document.createElement("div");wallControls.className="inline-controls";
+      [{side:"north",label:"Top"},{side:"south",label:"Bottom"},{side:"west",label:"Left"},{side:"east",label:"Right"}].forEach(function(wallSide){
+        const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.checked=(block.openWalls||[]).includes(wallSide.side);checkbox.disabled=block.virtual||block.type==="blank";checkbox.setAttribute("aria-label","Remove "+wallSide.label.toLowerCase()+" wall");
+        const label=document.createElement("label");label.className="check-field";label.append(checkbox,document.createTextNode(wallSide.label));wallControls.append(label);
+        checkbox.addEventListener("change",function(){setWallSide(block.id,wallSide.side,checkbox.checked);});
+      });
+      panel.append(wallControls);
+      const addWallControls=document.createElement("div");addWallControls.className="inline-controls";
+      [{side:"north",label:"Top"},{side:"south",label:"Bottom"},{side:"west",label:"Left"},{side:"east",label:"Right"}].forEach(function(wallSide){
+        const addWallButton=document.createElement("button");addWallButton.type="button";addWallButton.textContent="Add "+wallSide.label.toLowerCase()+" wall";addWallButton.disabled=block.virtual||block.type==="blank";
+        addWallButton.addEventListener("click",function(){setWallSide(block.id,wallSide.side,false);});
+        addWallControls.append(addWallButton);
+      });
+      panel.append(addWallControls);
+      const wallHelp=document.createElement("p");wallHelp.className="help";wallHelp.style.margin="5px 0 8px";wallHelp.textContent="Remove a side with its checkbox, or add that side back with its button. This also overrides a merged seam.";panel.append(wallHelp);
       const editor = document.createElement("div");
       const type = typeSelect(block.type);
       const name = textInput(block.name);
@@ -1033,7 +1093,8 @@
           stairDirection:type.value === "stairs" && stairDirectionControl ? stairDirectionControl.value : "up",
           stairStartSide:type.value === "stairs" && stairStartSideControl ? stairStartSideControl.value : "south",
           stairEndSide:type.value === "stairs" && stairEndSideControl ? stairEndSideControl.value : "north",
-          doors:(block.doors || []).map(function(opening) { return Object.assign({},opening); }),windows:(block.windows || []).map(function(opening) { return Object.assign({},opening); })
+          doors:(block.doors || []).map(function(opening) { return Object.assign({},opening); }),windows:(block.windows || []).map(function(opening) { return Object.assign({},opening); }),
+          openWalls:(block.openWalls||[]).slice(),addedWalls:(block.addedWalls||[]).slice(),mergeGroupId:block.mergeGroupId,mergeGroupName:block.mergeGroupName
         };
         if(isLocalPart){commit("Local block part updated.",function(){const current=findBlockContext(block.id);if(current&&current.isPart){Object.assign(current.block,changes);}});return;}
         const newBlock=Object.assign({id:block.virtual?makeId():block.id},changes,{col:Number(startCol.value),row:Number(startRow.value),spanCols:Number(colSpan.value),spanRows:Number(rowSpan.value)});
@@ -1049,7 +1110,7 @@
       });
       editor.append(apply);
       const remove = document.createElement("button"); remove.type="button"; remove.style.margin="10px 0 0 6px"; remove.textContent="Turn into blank cells";
-      remove.addEventListener("click",function() { if (block.virtual) { return; } if(isLocalPart){commit("Local block part turned into a blank area.",function(){const current=findBlockContext(block.id);if(current&&current.isPart){Object.assign(current.block,{type:"blank",name:"",doors:[],windows:[],stairStart:false,stairEnd:false});}});return;}commit("Block cleared to blank cells.",function() { getFloor().blocks=getFloor().blocks.filter(function(item){return item.id!==block.id;});selectedBlockId=null; }); });
+      remove.addEventListener("click",function() { if (block.virtual) { return; } if(isLocalPart){commit("Local block part turned into a blank area.",function(){const current=findBlockContext(block.id);if(current&&current.isPart){Object.assign(current.block,{type:"blank",name:"",doors:[],windows:[],openWalls:[],addedWalls:[],stairStart:false,stairEnd:false});}});return;}commit("Block cleared to blank cells.",function() { getFloor().blocks=getFloor().blocks.filter(function(item){return item.id!==block.id;});selectedBlockId=null; }); });
       editor.append(remove);
       const warning=document.createElement("p");warning.className="help";warning.style.marginTop="7px";warning.textContent=isLocalPart?"This edit affects only the selected split part. Undo restores the previous layout.":"Changing a block position or span replaces cells in its new footprint. Undo restores affected blocks.";editor.append(warning);
       panel.append(editor);
@@ -1288,6 +1349,43 @@
           const labelBlock=Object.assign({},labelRegion.block,{name:labelRegion.block.mergeGroupName||mergeBaseName(labelRegion.block.name)});
           drawBlockLabel(rootSvg,labelBlock,left+labelRegion.rect.x*scale,top+labelRegion.rect.y*scale,labelRegion.rect.width*scale,labelRegion.rect.height*scale);
         }
+      });
+    }
+
+    function drawRemovedWallGaps(floor,scale,left,top) {
+      mergeRegions(floor).forEach(function(region){
+        if(region.block.type==="blank"){return;}
+        const rect=region.rect;
+        (region.block.openWalls||[]).forEach(function(side){
+          let line;
+          if(side==="north"||side==="south"){
+            const y=side==="north"?rect.y:rect.y+rect.height;
+            line=svgNode("line",{x1:left+rect.x*scale,y1:top+y*scale,x2:left+(rect.x+rect.width)*scale,y2:top+y*scale,class:"removed-wall-gap"});
+          }else{
+            const x=side==="west"?rect.x:rect.x+rect.width;
+            line=svgNode("line",{x1:left+x*scale,y1:top+rect.y*scale,x2:left+x*scale,y2:top+(rect.y+rect.height)*scale,class:"removed-wall-gap"});
+          }
+          rootSvg.append(line);
+        });
+      });
+    }
+
+    function drawAddedWallLines(floor,scale,left,top) {
+      mergeRegions(floor).forEach(function(region){
+        if(region.block.type==="blank"){return;}
+        const rect=region.rect;
+        (region.block.addedWalls||[]).forEach(function(side){
+          const selected=region.block.id===selectedBlockId;
+          let line;
+          if(side==="north"||side==="south"){
+            const y=side==="north"?rect.y:rect.y+rect.height;
+            line=svgNode("line",{x1:left+rect.x*scale,y1:top+y*scale,x2:left+(rect.x+rect.width)*scale,y2:top+y*scale,class:"added-wall-line"+(selected?" added-wall-line-selected":"")});
+          }else{
+            const x=side==="west"?rect.x:rect.x+rect.width;
+            line=svgNode("line",{x1:left+x*scale,y1:top+rect.y*scale,x2:left+x*scale,y2:top+(rect.y+rect.height)*scale,class:"added-wall-line"+(selected?" added-wall-line-selected":"")});
+          }
+          rootSvg.append(line);
+        });
       });
     }
 
@@ -1666,7 +1764,7 @@
     setZoom(zoomLevel);
     render();
   </script>
-  <script type="module" src="./floor-plan-3d.js?v=20261213-merge-boundaries"></script>
+  <script type="module" src="./floor-plan-3d.js?v=20261213-open-wall-sides"></script>
 </body>
 </html>
 
