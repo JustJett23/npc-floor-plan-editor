@@ -38,7 +38,12 @@
     .drawing-status { min-height: 20px; }
     .canvas-scroll { background: #fff; border: 1px solid #b8c0c9; border-radius: 4px; height: calc(100vh - 245px); min-height: 420px; overflow: auto; padding: 8px; }
     #planSvg { display: block; height: auto; max-height: none; min-height: 380px; width: 125%; }
-    .zoom-controls { align-items: center; display: flex; gap: 5px; }
+    .floor-3d-panel { background: #fff; border: 1px solid #b8c0c9; border-radius: 4px; display: grid; gap: 6px; grid-template-rows: auto minmax(0, 1fr) auto; height: calc(100vh - 245px); min-height: 420px; padding: 8px; }
+    .floor-3d-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+    .floor-3d-toolbar .help { margin-right: auto; }
+    #floor3dCanvas { min-height: 0; overflow: hidden; position: relative; width: 100%; }
+    #floor3dCanvas canvas { display: block; height: 100%; touch-action: none; width: 100%; }
+    .zoom-controls { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; }
     .zoom-controls button { min-width: 38px; padding: 6px 9px; }
     .zoom-level { color: #4d5863; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 44px; text-align: center; }
     .grid-line { stroke: #697580; stroke-width: 1.6; }
@@ -107,6 +112,7 @@
       .sidebar { border-bottom: 1px solid #cfd5dc; border-right: 0; max-height: none; overflow: visible; }
       #planSvg { max-height: none; min-height: 300px; min-width: 560px; }
       .canvas-scroll { height: 65vh; min-height: 320px; overflow: auto; }
+      .floor-3d-panel { height: 65vh; min-height: 320px; }
       .topbar { align-items: flex-start; }
     }
   </style>
@@ -117,6 +123,7 @@
     <div class="top-actions">
       <button id="undoButton" type="button" title="Undo the last edit">Undo</button>
       <button id="exportButton" class="primary" type="button">Download plan JSON</button>
+      <button id="turnInto3DButton" type="button">Turn into 3D Floorplan</button>
       <button id="importButton" type="button">Open plan JSON</button>
       <input id="fileInput" class="hide" type="file" accept="application/json,.json">
       <button id="resetButton" type="button">Reload starter layout</button>
@@ -183,17 +190,26 @@
           <p id="dimensionsReadout" class="status"></p>
         </div>
         <p id="drawingStatus" class="drawing-status status" aria-live="polite"></p>
-        <div class="zoom-controls" role="group" aria-label="Floor plan zoom">
+        <div id="zoomControls" class="zoom-controls" role="group" aria-label="Floor plan zoom">
           <button id="zoomOutButton" type="button" aria-label="Zoom out" title="Zoom out">−</button>
           <output id="zoomLevel" class="zoom-level" aria-live="polite">125%</output>
           <button id="zoomInButton" type="button" aria-label="Zoom in" title="Zoom in">+</button>
           <button id="zoomResetButton" type="button" title="Reset zoom to 100%">100%</button>
         </div>
       </div>
-      <div class="canvas-scroll">
+      <div id="canvasScroll" class="canvas-scroll">
         <svg id="planSvg" viewBox="0 0 1000 760" role="img" aria-label="Editable 2D floor plan grid"></svg>
       </div>
-      <div class="legend" aria-label="Plan symbols">
+      <section id="floor3dPanel" class="floor-3d-panel hide" aria-label="3D floor plan preview">
+        <div class="floor-3d-toolbar">
+          <button id="returnTo2DButton" type="button">Return to 2D</button>
+          <button id="reset3DViewButton" type="button">Reset 3D view</button>
+          <p class="help">Drag to rotate · Scroll to zoom · Default wall height: 3 m.</p>
+        </div>
+        <div id="floor3dCanvas" role="img" aria-label="Interactive 3D floor plan"></div>
+        <p id="floor3dStatus" class="status" aria-live="polite">Loading 3D preview…</p>
+      </section>
+      <div id="planLegend" class="legend" aria-label="Plan symbols">
         <span class="legend-item"><span class="swatch swatch-room"></span>Room / classroom / lab</span>
         <span class="legend-item"><span class="swatch swatch-restroom"></span>Comfort room / restroom</span>
         <span class="legend-item"><span class="swatch swatch-office"></span>Office</span>
@@ -407,6 +423,7 @@
     let activeFloor = "2F";
     let zoomLevel = 1.25;
     let activeTool = "select";
+    let is3DMode = false;
     let selectedBlockId = null;
     let selectedVirtualCell = null;
     let dragStart = null;
@@ -616,6 +633,16 @@
     }
 
     function getFloor() { return state.floors[activeFloor]; }
+
+    function getFloorPlan3DData() {
+      return {
+        floorName: activeFloor,
+        floorLabel: FLOOR_NAMES[activeFloor] || activeFloor,
+        floor: JSON.parse(JSON.stringify(getFloor()))
+      };
+    }
+
+    window.getFloorPlan3DData = getFloorPlan3DData;
 
     function findBlockContext(blockId) {
       for (const parent of getFloor().blocks) {
@@ -1334,7 +1361,23 @@
       document.getElementById("undoButton").disabled=undoStack.length===0;
       document.getElementById("selectTool").classList.toggle("active-tool",activeTool==="select");
       document.getElementById("drawTool").classList.toggle("active-tool",activeTool==="draw");
+      if (is3DMode) { window.dispatchEvent(new CustomEvent("floor-plan-3d-update",{detail:getFloorPlan3DData()})); }
     }
+
+    function set3DMode(enabled) {
+      is3DMode = enabled;
+      window.floorPlan3DActive = enabled;
+      document.getElementById("canvasScroll").classList.toggle("hide",enabled);
+      document.getElementById("floor3dPanel").classList.toggle("hide",!enabled);
+      document.getElementById("planLegend").classList.toggle("hide",enabled);
+      document.getElementById("zoomControls").classList.toggle("hide",enabled);
+      if (enabled) {
+        window.dispatchEvent(new CustomEvent("floor-plan-3d-update",{detail:getFloorPlan3DData()}));
+      }
+    }
+
+    document.getElementById("turnInto3DButton").addEventListener("click",function(){set3DMode(true);});
+    document.getElementById("returnTo2DButton").addEventListener("click",function(){set3DMode(false);});
 
     function setZoom(nextZoom) {
       zoomLevel = Math.max(.5,Math.min(2.5,Math.round(nextZoom*100)/100));
@@ -1433,9 +1476,11 @@
     }
 
     state=loadState();
+    window.floorPlan3DActive = false;
     setZoom(zoomLevel);
     render();
   </script>
+  <script type="module" src="./floor-plan-3d.js"></script>
 </body>
 </html>
 
