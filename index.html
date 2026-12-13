@@ -148,7 +148,7 @@
           <input id="paintName" type="text" placeholder="For example, Classroom 1 · 2F-03">
         </div>
         <p id="toolHelp" class="help">Select a block on the plan to edit its name, size, doors, or windows.</p>
-        <p class="help">In Draw block mode, drag across grid cells. The new block replaces the area you draw over; Undo restores the previous layout.</p>
+        <p class="help">In Draw block mode, drag across grid cells to replace them. To draw over one half of a split block, start and finish the drag inside that same half; the other part stays in place. Undo restores the previous layout.</p>
       </div>
 
       <div id="selectionPanel" class="section">
@@ -845,14 +845,24 @@
       }
 
       if (dragStart && dragCurrent && activeTool === "draw") {
-        const c0 = Math.min(dragStart.col,dragCurrent.col);
-        const c1 = Math.max(dragStart.col,dragCurrent.col) + 1;
-        const r0 = Math.min(dragStart.row,dragCurrent.row);
-        const r1 = Math.max(dragStart.row,dragCurrent.row) + 1;
-        const point = positionFor(floor,c0,r0,scale,left,top);
-        const sizeW = total(floor.colWidths.slice(c0,c1))*scale;
-        const sizeH = total(floor.rowHeights.slice(r0,r1))*scale;
-        rootSvg.append(svgNode("rect",{x:point.x,y:point.y,width:sizeW,height:sizeH,class:"drag-selection"}));
+        if(dragStart.partId){
+          if(dragCurrent.partId===dragStart.partId){
+            const context=findBlockContext(dragStart.partId);
+            if(context&&context.isPart){
+              const parent=context.parent;const origin=positionFor(floor,parent.col,parent.row,scale,left,top);const size=blockSize(floor,parent);
+              rootSvg.append(svgNode("rect",{x:origin.x+size.width*scale*context.block.x,y:origin.y+size.height*scale*context.block.y,width:size.width*scale*context.block.width,height:size.height*scale*context.block.height,class:"drag-selection"}));
+            }
+          }
+        }else{
+          const c0 = Math.min(dragStart.col,dragCurrent.col);
+          const c1 = Math.max(dragStart.col,dragCurrent.col) + 1;
+          const r0 = Math.min(dragStart.row,dragCurrent.row);
+          const r1 = Math.max(dragStart.row,dragCurrent.row) + 1;
+          const point = positionFor(floor,c0,r0,scale,left,top);
+          const sizeW = total(floor.colWidths.slice(c0,c1))*scale;
+          const sizeH = total(floor.rowHeights.slice(r0,r1))*scale;
+          rootSvg.append(svgNode("rect",{x:point.x,y:point.y,width:sizeW,height:sizeH,class:"drag-selection"}));
+        }
       }
 
       document.getElementById("floorTitle").textContent = FLOOR_NAMES[activeFloor] + (activeFloor === "1F" ? " · starter grid" : "");
@@ -1176,27 +1186,52 @@
       return {col:col,row:row,xM:xM,yM:yM};
     }
 
+    function getDrawPointFromEvent(event) {
+      const cell=getCellFromEvent(event);
+      if(!cell){return null;}
+      const floor=getFloor();const occupancy=getOccupancy(floor);const baseBlock=cellBlock(floor,cell.row,cell.col,occupancy);
+      const hitBlock=blockAtPoint(floor,cell.row,cell.col,cell.xM,cell.yM,occupancy);
+      return Object.assign({},cell,{partId:!baseBlock.virtual&&hitBlock.id!==baseBlock.id?hitBlock.id:null});
+    }
+
+    function drawOnSplitPart(partId,type,name) {
+      const context=findBlockContext(partId);
+      if(!context||!context.isPart){return false;}
+      commit("Drawn on one split part; the neighboring part was preserved.",function(){
+        const target=findBlockContext(partId);
+        if(!target||!target.isPart){return;}
+        Object.assign(target.block,{type:type,name:name,doors:[],windows:[],stairStart:type==="stairs",stairEnd:type==="stairs"});
+        selectedBlockId=partId;selectedVirtualCell=null;
+      });
+      return true;
+    }
+
     rootSvg.addEventListener("pointerdown",function(event) {
       if(!event.target.classList.contains("hit-area")){return;}
-      const cell=getCellFromEvent(event);if(!cell){return;}
+      const cell=getDrawPointFromEvent(event);if(!cell){return;}
       if(activeTool==="draw"){dragStart=cell;dragCurrent=cell;rootSvg.setPointerCapture(event.pointerId);renderCanvas();}
     });
-    rootSvg.addEventListener("pointermove",function(event) { if(!dragStart||activeTool!=="draw"){return;}dragCurrent=getCellFromEvent(event)||dragCurrent;renderCanvas(); });
+    rootSvg.addEventListener("pointermove",function(event) { if(!dragStart||activeTool!=="draw"){return;}dragCurrent=getDrawPointFromEvent(event)||dragCurrent;renderCanvas(); });
     rootSvg.addEventListener("pointerup",function(event) {
-      const cell=getCellFromEvent(event);
+      const cell=getDrawPointFromEvent(event);
       if(activeTool==="draw"&&dragStart&&cell){
-        const col=Math.min(dragStart.col,cell.col);const row=Math.min(dragStart.row,cell.row);const spanCols=Math.abs(dragStart.col-cell.col)+1;const spanRows=Math.abs(dragStart.row-cell.row)+1;
         const type=document.getElementById("paintType").value;const name=document.getElementById("paintName").value.trim();
-        commit("Block drawn. Uncovered grid cells are blank blocks.",function(){const block={id:makeId(),type:type,name:name,col:col,row:row,spanCols:spanCols,spanRows:spanRows,doors:[],windows:[],stairStart:type==="stairs"};replaceRegion(getFloor(),col,row,spanCols,spanRows,block);selectedBlockId=block.id;selectedVirtualCell=null;});
+        if(dragStart.partId){
+          if(cell.partId===dragStart.partId){drawOnSplitPart(dragStart.partId,type,name);}
+          else{document.getElementById("drawingStatus").textContent="Finish the drag inside the same split part to leave its neighboring part untouched.";}
+        }else{
+          const col=Math.min(dragStart.col,cell.col);const row=Math.min(dragStart.row,cell.row);const spanCols=Math.abs(dragStart.col-cell.col)+1;const spanRows=Math.abs(dragStart.row-cell.row)+1;
+          commit("Block drawn. Uncovered grid cells are blank blocks.",function(){const block={id:makeId(),type:type,name:name,col:col,row:row,spanCols:spanCols,spanRows:spanRows,doors:[],windows:[],stairStart:type==="stairs"};replaceRegion(getFloor(),col,row,spanCols,spanRows,block);selectedBlockId=block.id;selectedVirtualCell=null;});
+        }
       }else if(activeTool==="select"&&cell){
         const floor=getFloor();const occupancy=getOccupancy(floor);const block=blockAtPoint(floor,cell.row,cell.col,cell.xM,cell.yM,occupancy);selectedBlockId=block.virtual?null:block.id;selectedVirtualCell=block.virtual?{row:cell.row,col:cell.col}:null;render();
       }
-      dragStart=null;dragCurrent=null;
+      dragStart=null;dragCurrent=null;renderCanvas();
     });
     rootSvg.addEventListener("pointercancel",function(){dragStart=null;dragCurrent=null;renderCanvas();});
 
     document.getElementById("selectTool").addEventListener("click",function(){activeTool="select";document.getElementById("toolHelp").textContent="Click a block to edit it. Its footprint is shown in metres and grid cells.";render();});
-    document.getElementById("drawTool").addEventListener("click",function(){activeTool="draw";document.getElementById("toolHelp").textContent="Drag across one or more cells to draw a single rectangular block.";render();});
+    document.getElementById("drawTool").addEventListener("click",function(){activeTool="draw";document.getElementById("toolHelp").textContent="Drag across cells to draw a rectangle. On a split block, start and finish inside the same part to draw over only that half.";render();});
     document.getElementById("undoButton").addEventListener("click",function(){if(!undoStack.length){return;}state=JSON.parse(undoStack.pop());selectedBlockId=null;selectedVirtualCell=null;saveState();render();document.getElementById("drawingStatus").textContent="Last edit undone.";});
     document.getElementById("addColumnButton").addEventListener("click",function(){commit("Vertical grid line added.",function(){const floor=getFloor();floor.columns.push(nextColumnLabel(floor.columns.length));floor.colWidths.push(5.5);});});
     document.getElementById("addRowButton").addEventListener("click",function(){commit("Horizontal grid line added.",function(){const floor=getFloor();floor.rows.push(String(9-floor.rows.length));floor.rowHeights.push(9);});});
