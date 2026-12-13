@@ -57,6 +57,7 @@
     .block-stairs { fill: #eee8fb; }
     .block-elevator { fill: #f2e8ed; }
     .block-blank { fill: #f8f9fa; }
+    .merge-seam { fill: none; pointer-events: none; stroke-linecap: square; stroke-width: 4; }
     .block-selected { stroke: #d04a00; stroke-width: 3; }
     .block-label { fill: #20252b; font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
     .blank-label { fill: #7c8791; font-size: 10px; font-weight: 400; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
@@ -587,7 +588,9 @@
     }
 
     function normalizeEditableBlock(block) {
-      return {id:String(block.id||makeId()),type:block.type,name:String(block.name||""),stairStart:block.type==="stairs"?block.stairStart!==false:Boolean(block.stairStart),stairEnd:block.type==="stairs"?block.stairEnd!==false:Boolean(block.stairEnd),stairDirection:block.stairDirection==="down"?"down":"up",stairStartSide:SIDE_LABELS[block.stairStartSide]?block.stairStartSide:"south",stairEndSide:SIDE_LABELS[block.stairEndSide]?block.stairEndSide:"north",doors:Array.isArray(block.doors)?block.doors.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[],windows:Array.isArray(block.windows)?block.windows.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[]};
+      const normalized={id:String(block.id||makeId()),type:block.type,name:String(block.name||""),stairStart:block.type==="stairs"?block.stairStart!==false:Boolean(block.stairStart),stairEnd:block.type==="stairs"?block.stairEnd!==false:Boolean(block.stairEnd),stairDirection:block.stairDirection==="down"?"down":"up",stairStartSide:SIDE_LABELS[block.stairStartSide]?block.stairStartSide:"south",stairEndSide:SIDE_LABELS[block.stairEndSide]?block.stairEndSide:"north",doors:Array.isArray(block.doors)?block.doors.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[],windows:Array.isArray(block.windows)?block.windows.map(function(opening){return {side:opening.side,position:Number(opening.position),width:Number(opening.width)};}):[]};
+      if(block.mergeGroupId){normalized.mergeGroupId=String(block.mergeGroupId);}
+      return normalized;
     }
 
     function normalizeImportedPlan(imported) {
@@ -863,6 +866,7 @@
         rootSvg.append(makeSvgText(left-23,y,floor.rows[row],"axis-label"));
       }
       rootSvg.append(svgNode("rect",{x:left,y:top,width:planWidth,height:planHeight,fill:"none",class:"axis-line"}));
+      drawMergedSeams(floor,scale,left,top);
 
       for (let row = 0; row < floor.rowHeights.length; row += 1) {
         for (let col = 0; col < floor.colWidths.length; col += 1) {
@@ -1117,6 +1121,111 @@
       return {x:part.x,y:part.y,width:part.width,height:part.height};
     }
 
+    function partWorldRect(floor,parent,part) {
+      const parentRect=blockWorldRect(floor,parent);
+      return {x:parentRect.x+parentRect.width*part.x,y:parentRect.y+parentRect.height*part.y,width:parentRect.width*part.width,height:parentRect.height*part.height};
+    }
+
+    function sharedRectEdge(first,second) {
+      const epsilon=1e-8;
+      let start=0;let end=0;
+      if(Math.abs(first.x+first.width-second.x)<epsilon||Math.abs(second.x+second.width-first.x)<epsilon){
+        start=Math.max(first.y,second.y);end=Math.min(first.y+first.height,second.y+second.height);
+        if(end>start){return {axis:"vertical",coordinate:Math.abs(first.x+first.width-second.x)<epsilon?first.x+first.width:second.x+second.width,start:start,end:end};}
+      }
+      if(Math.abs(first.y+first.height-second.y)<epsilon||Math.abs(second.y+second.height-first.y)<epsilon){
+        start=Math.max(first.x,second.x);end=Math.min(first.x+first.width,second.x+second.width);
+        if(end>start){return {axis:"horizontal",coordinate:Math.abs(first.y+first.height-second.y)<epsilon?first.y+first.height:second.y+second.height,start:start,end:end};}
+      }
+      return null;
+    }
+
+    function mergeRegions(floor) {
+      const regions=[];
+      floor.blocks.forEach(function(owner){
+        if(Array.isArray(owner.parts)&&owner.parts.length){
+          owner.parts.forEach(function(part){regions.push({owner:owner,block:part,rect:partWorldRect(floor,owner,part)});});
+          return;
+        }
+        regions.push({owner:owner,block:owner,rect:blockWorldRect(floor,owner)});
+      });
+      return regions;
+    }
+
+    function findAdjacentMergeComponent(floor,context) {
+      const regions=mergeRegions(floor);
+      const selected=regions.find(function(region){return region.block.id===context.block.id&&region.owner.id===(context.isPart?context.parent.id:context.block.id);});
+      if(!selected){return null;}
+      const component=[selected];
+      const visited=new Set([selected]);
+      const groupIds=new Set(selected.block.mergeGroupId?[selected.block.mergeGroupId]:[]);
+      let changed=true;
+      while(changed){
+        changed=false;
+        regions.forEach(function(candidate){
+          if(visited.has(candidate)||!sameMergeIdentity(context.block,candidate.block)){return;}
+          const sharesExistingGroup=candidate.block.mergeGroupId&&groupIds.has(candidate.block.mergeGroupId);
+          const touchesComponent=component.some(function(member){return Boolean(sharedRectEdge(member.rect,candidate.rect));});
+          if(!sharesExistingGroup&&!touchesComponent){return;}
+          visited.add(candidate);component.push(candidate);changed=true;
+          if(candidate.block.mergeGroupId){groupIds.add(candidate.block.mergeGroupId);}
+        });
+      }
+      return component.length>1?component:null;
+    }
+
+    function removeOpeningsOnSharedEdge(block,side,rect,edge) {
+      ["doors","windows"].forEach(function(property){
+        block[property]=(block[property]||[]).filter(function(opening){
+          if(opening.side!==side){return true;}
+          const alongVertical=side==="east"||side==="west";
+          const regionStart=alongVertical?rect.y:rect.x;
+          const regionLength=alongVertical?rect.height:rect.width;
+          const rawPosition=Number(opening.position);const position=Math.max(0,Math.min(1,Number.isFinite(rawPosition)?rawPosition:.5));
+          const center=regionStart+position*regionLength;const halfWidth=Math.max(0,Number(opening.width)||0)*.5;
+          return center+halfWidth<=edge.start+1e-8||center-halfWidth>=edge.end-1e-8;
+        });
+      });
+    }
+
+    function assignMergeGroup(floor,component) {
+      const existingIds=new Set(component.map(function(region){return region.block.mergeGroupId;}).filter(Boolean));
+      const mergeGroupId=existingIds.values().next().value||makeId();
+      component.forEach(function(region){region.block.mergeGroupId=mergeGroupId;});
+      for(let firstIndex=0;firstIndex<component.length;firstIndex+=1){
+        for(let secondIndex=firstIndex+1;secondIndex<component.length;secondIndex+=1){
+          const first=component[firstIndex];const second=component[secondIndex];const edge=sharedRectEdge(first.rect,second.rect);
+          if(!edge){continue;}
+          const firstSide=edge.axis==="vertical"?(Math.abs(first.rect.x+first.rect.width-edge.coordinate)<1e-8?"east":"west"):(Math.abs(first.rect.y+first.rect.height-edge.coordinate)<1e-8?"south":"north");
+          const secondSide=firstSide==="east"?"west":firstSide==="west"?"east":firstSide==="south"?"north":"south";
+          removeOpeningsOnSharedEdge(first.block,firstSide,first.rect,edge);
+          removeOpeningsOnSharedEdge(second.block,secondSide,second.rect,edge);
+        }
+      }
+      if(existingIds.size>1){
+        mergeRegions(floor).forEach(function(region){if(existingIds.has(region.block.mergeGroupId)){region.block.mergeGroupId=mergeGroupId;}});
+      }
+      return mergeGroupId;
+    }
+
+    function drawMergedSeams(floor,scale,left,top) {
+      const regions=mergeRegions(floor).filter(function(region){return Boolean(region.block.mergeGroupId);});
+      const fillByType={room:"#e4eefb",restroom:"#e8f4ec",office:"#fff0d8",hallway:"#e6f5f4",stairs:"#eee8fb",elevator:"#f2e8ed",blank:"#f8f9fa"};
+      for(let firstIndex=0;firstIndex<regions.length;firstIndex+=1){
+        const first=regions[firstIndex];
+        for(let secondIndex=firstIndex+1;secondIndex<regions.length;secondIndex+=1){
+          const second=regions[secondIndex];
+          if(first.block.mergeGroupId!==second.block.mergeGroupId||!sameMergeIdentity(first.block,second.block)){continue;}
+          const edge=sharedRectEdge(first.rect,second.rect);
+          if(!edge){continue;}
+          const line=edge.axis==="vertical"
+            ?svgNode("line",{x1:left+edge.coordinate*scale,y1:top+edge.start*scale,x2:left+edge.coordinate*scale,y2:top+edge.end*scale,class:"merge-seam",stroke:fillByType[first.block.type]||"#fff"})
+            :svgNode("line",{x1:left+edge.start*scale,y1:top+edge.coordinate*scale,x2:left+edge.end*scale,y2:top+edge.coordinate*scale,class:"merge-seam",stroke:fillByType[first.block.type]||"#fff"});
+          rootSvg.append(line);
+        }
+      }
+    }
+
     function mergeOpenings(regions,union,property) {
       const merged=[];
       const epsilon=1e-8;
@@ -1223,7 +1332,14 @@
       const floor=getFloor();
       if(context.isPart){
         const localPlan=findLocalPartMergePlan(context.parent,context.block.id);
-        if(!localPlan){document.getElementById("drawingStatus").textContent="No touching half with the same type and name can be merged here.";return;}
+        if(!localPlan){
+          const component=findAdjacentMergeComponent(floor,context);
+          if(!component){document.getElementById("drawingStatus").textContent="No touching block with the same type and name can be merged here.";return;}
+          const mergedCount=component.length-1;
+          commit("",function(){assignMergeGroup(floor,component);selectedBlockId=context.block.id;selectedVirtualCell=null;});
+          document.getElementById("drawingStatus").textContent="Merged " + (mergedCount+1) + " connected matching pieces. Their shared lines are gone; other rooms are unchanged.";
+          return;
+        }
         let mergedCount=localPlan.mergeCount;
         commit("",function(){
           const parentIndex=floor.blocks.findIndex(function(block){return block.id===context.parent.id;});
@@ -1243,7 +1359,14 @@
         return;
       }
       const wholePlan=findWholeBlockMergePlan(floor,blockId);
-      if(!wholePlan){document.getElementById("drawingStatus").textContent="No touching same-type, same-name blocks form a mergeable rectangle.";return;}
+      if(!wholePlan){
+        const component=findAdjacentMergeComponent(floor,context);
+        if(!component){document.getElementById("drawingStatus").textContent="No touching block with the same type and name can be merged here.";return;}
+        const mergedCount=component.length-1;
+        commit("",function(){assignMergeGroup(floor,component);selectedBlockId=context.block.id;selectedVirtualCell=null;});
+        document.getElementById("drawingStatus").textContent="Merged " + (mergedCount+1) + " connected matching pieces. Their shared lines are gone; other rooms are unchanged.";
+        return;
+      }
       const mergedCount=wholePlan.blocksToMerge.length-1;
       commit("",function(){applyWholeBlockMerge(floor,wholePlan);selectedBlockId=wholePlan.mergedBlock.id;selectedVirtualCell=null;});
       document.getElementById("drawingStatus").textContent="Merged " + (mergedCount+1) + " matching blocks; their shared lines are gone.";
