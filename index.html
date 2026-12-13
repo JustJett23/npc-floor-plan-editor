@@ -905,30 +905,57 @@
       }
 
       const alongX=width>=height;
-      const longLength=alongX?right-left:bottom-top;
-      const shortLength=alongX?bottom-top:right-left;
-      const keyDepth=longLength*.19;
-      const keyWidth=shortLength*.42;
-      const centerCircleRadius=shortLength*.14;
+      const longSide=alongX?width:height;
+      const shortSide=alongX?height:width;
+      const keyDepth=longSide*.19;
+      const keyWidth=shortSide*.42;
+      const centerCircleRadius=shortSide*.14;
+      const hoopOffset=Math.min(shortSide*.12,longSide*.07);
+      const boardOffset=Math.min(shortSide*.06,longSide*.035);
+      const arcRadius=Math.max(0,Math.min(shortSide*.42,shortSide/2-inset));
       if(alongX){addLine(centerX,top,centerX,bottom);}else{addLine(left,centerY,right,centerY);}
       addCircle(centerX,centerY,centerCircleRadius);
       [0,1].forEach(function(endIndex){
         const nearStart=endIndex===0;
-        const hoopAlong=nearStart ? .09 : .91;
-        const boardAlong=nearStart ? .045 : .955;
+        const inward=nearStart?1:-1;
+        const arcPoints=[];
+        for(let index=0;index<=24;index+=1){
+          const angle=Math.PI*index/24;
+          if(alongX){
+            const hoopX=nearStart?left+hoopOffset-inset:right-hoopOffset+inset;
+            const arcX=hoopX+inward*arcRadius*Math.sin(angle);
+            const arcY=centerY-arcRadius*Math.cos(angle);
+            arcPoints.push(arcX+","+arcY);
+          }else{
+            const hoopY=nearStart?top+hoopOffset-inset:bottom-hoopOffset+inset;
+            const arcX=centerX-arcRadius*Math.cos(angle);
+            const arcY=hoopY+inward*arcRadius*Math.sin(angle);
+            arcPoints.push(arcX+","+arcY);
+          }
+        }
+        svg.append(svgNode("polyline",{points:arcPoints.join(" "),class:lineClass}));
         if(alongX){
           const keyX=nearStart?left:right-keyDepth;
           addRect(keyX,centerY-keyWidth/2,keyDepth,keyWidth);
-          addCircle(nearStart?left+keyDepth:right-keyDepth,centerY,shortLength*.10);
-          addCircle(left+(right-left)*hoopAlong,centerY,shortLength*.045,"basketball-hoop");
-          addLine(left+(right-left)*boardAlong,centerY-shortLength*.17,left+(right-left)*boardAlong,centerY+shortLength*.17,"basketball-backboard");
+          addCircle(nearStart?left+keyDepth:right-keyDepth,centerY,shortSide*.10);
+          const hoopX=nearStart?left+hoopOffset-inset:right-hoopOffset+inset;
+          const boardX=nearStart?left+boardOffset-inset:right-boardOffset+inset;
+          addLine(nearStart?left:hoopX,centerY-arcRadius,nearStart?hoopX:right,centerY-arcRadius);
+          addLine(nearStart?left:hoopX,centerY+arcRadius,nearStart?hoopX:right,centerY+arcRadius);
+          addCircle(hoopX,centerY,shortSide*.045,"basketball-hoop");
+          addLine(boardX,centerY-shortSide*.17,boardX,centerY+shortSide*.17,"basketball-backboard");
         }else{
           const keyY=nearStart?top:bottom-keyDepth;
           addRect(centerX-keyWidth/2,keyY,keyWidth,keyDepth);
-          addCircle(centerX,nearStart?top+keyDepth:bottom-keyDepth,shortLength*.10);
-          const boardY=top+(bottom-top)*boardAlong;
-          addLine(centerX-shortLength*.17,boardY,centerX+shortLength*.17,boardY,"basketball-backboard");
-          addCircle(centerX,top+(bottom-top)*hoopAlong,shortLength*.045,"basketball-hoop");
+          addCircle(centerX,nearStart?top+keyDepth:bottom-keyDepth,shortSide*.10);
+          const hoopY=nearStart?top+hoopOffset-inset:bottom-hoopOffset+inset;
+          const boardY=nearStart?top+boardOffset-inset:bottom-boardOffset+inset;
+          const sidelineStartY=nearStart?top:hoopY;
+          const sidelineEndY=nearStart?hoopY:bottom;
+          addLine(centerX-arcRadius,sidelineStartY,centerX-arcRadius,sidelineEndY);
+          addLine(centerX+arcRadius,sidelineStartY,centerX+arcRadius,sidelineEndY);
+          addLine(centerX-shortSide*.17,boardY,centerX+shortSide*.17,boardY,"basketball-backboard");
+          addCircle(centerX,hoopY,shortSide*.045,"basketball-hoop");
         }
       });
     }
@@ -1849,7 +1876,7 @@
     setZoom(zoomLevel);
     render();
   </script>
-  <script type="module" src="./floor-plan-3d.js?v=20261213-court-blocks"></script>
+  <script type="module" src="./floor-plan-3d.js?v=20261213-basketball-lines"></script>
 </body>
 </html>
 
