@@ -242,6 +242,41 @@ function makeRegions(floor) {
   return regions;
 }
 
+function courtRegionsTouch(first,second,epsilon) {
+  const verticalOverlap = Math.min(first.z1,second.z1) - Math.max(first.z0,second.z0);
+  const horizontalOverlap = Math.min(first.x1,second.x1) - Math.max(first.x0,second.x0);
+  const shareVerticalEdge = (Math.abs(first.x1 - second.x0) <= epsilon || Math.abs(second.x1 - first.x0) <= epsilon) && verticalOverlap > epsilon;
+  const shareHorizontalEdge = (Math.abs(first.z1 - second.z0) <= epsilon || Math.abs(second.z1 - first.z0) <= epsilon) && horizontalOverlap > epsilon;
+  return shareVerticalEdge || shareHorizontalEdge;
+}
+
+function groupBasketballCourtRegions(regions) {
+  const remaining = regions.filter(function(region) { return region.block.type === "basketball-court"; });
+  const groups = [];
+  while (remaining.length > 0) {
+    const group = [remaining.shift()];
+    for (let groupIndex = 0; groupIndex < group.length; groupIndex += 1) {
+      for (let remainingIndex = remaining.length - 1; remainingIndex >= 0; remainingIndex -= 1) {
+        if (group.some(function(region) { return courtRegionsTouch(region,remaining[remainingIndex],.001); })) {
+          group.push(remaining.splice(remainingIndex,1)[0]);
+        }
+      }
+    }
+    const bounds = {
+      x0:Math.min.apply(null,group.map(function(region) { return region.x0; })),
+      z0:Math.min.apply(null,group.map(function(region) { return region.z0; })),
+      x1:Math.max.apply(null,group.map(function(region) { return region.x1; })),
+      z1:Math.max.apply(null,group.map(function(region) { return region.z1; }))
+    };
+    const groupArea = group.reduce(function(total,region) { return total + (region.x1 - region.x0) * (region.z1 - region.z0); },0);
+    const boundsArea = (bounds.x1 - bounds.x0) * (bounds.z1 - bounds.z0);
+    if (Math.abs(groupArea - boundsArea) <= Math.max(.000001,boundsArea * .001)) {
+      groups.push(bounds);
+    }
+  }
+  return groups;
+}
+
 function isStairRegion(region) {
   const block = region.block;
   return block.type === "stairs" || block.type === "stair" || /\bstair(?:s|case)?\b/i.test(String(block.name || ""));
@@ -563,6 +598,25 @@ function collectMergedSeams(regions) {
   return seams;
 }
 
+function collectBasketballCourtSeams(regions) {
+  const seams = new Map();
+  const courts = regions.filter(function(region) { return region.block.type === "basketball-court"; });
+  for (let firstIndex = 0; firstIndex < courts.length; firstIndex += 1) {
+    for (let secondIndex = firstIndex + 1; secondIndex < courts.length; secondIndex += 1) {
+      const edge = sharedRegionEdge(courts[firstIndex],courts[secondIndex]);
+      if (!edge) {
+        continue;
+      }
+      const key = edge.orientation + ":" + edge.coordinate.toFixed(4);
+      if (!seams.has(key)) {
+        seams.set(key,[]);
+      }
+      seams.get(key).push({start:edge.start,end:edge.end});
+    }
+  }
+  return seams;
+}
+
 function collectWallSideSegments(regions,property) {
   const segmentsByEdge = new Map();
   const sideEdges = {
@@ -639,6 +693,7 @@ function excludeWallOverrides(hiddenSegments,addedSegments) {
 function collectWalls(regions) {
   const groups = new Map();
   const mergedSeams = collectMergedSeams(regions);
+  const basketballCourtSeams = collectBasketballCourtSeams(regions);
   const removedWalls = collectWallSideSegments(regions,"openWalls");
   const addedWalls = collectWallSideSegments(regions,"addedWalls");
   const stairOpenings = new Map();
@@ -666,7 +721,7 @@ function collectWalls(regions) {
       return;
     }
     const key = orientation + ":" + coordinate.toFixed(4);
-    const hiddenSegments = (mergedSeams.get(key) || []).concat(stairOpenings.get(key) || [],removedWalls.get(key) || []);
+    const hiddenSegments = (mergedSeams.get(key) || []).concat(basketballCourtSeams.get(key) || [],stairOpenings.get(key) || [],removedWalls.get(key) || []);
     const effectiveHiddenSegments = excludeWallOverrides(hiddenSegments,addedWalls.get(key) || []);
     const visibleSegments = subtractMergedSeams(start,end,effectiveHiddenSegments);
     visibleSegments.forEach(function(segment) {
@@ -818,7 +873,12 @@ function buildFloor(data) {
       return;
     }
     createFloorTile(region);
-    createCourtMarkings(region);
+    if (region.block.type === "volleyball-badminton-court") {
+      createCourtMarkings(region);
+    }
+  });
+  groupBasketballCourtRegions(regions).forEach(function(court) {
+    createCourtMarkings({block:{type:"basketball-court"},x0:court.x0,z0:court.z0,x1:court.x1,z1:court.z1});
   });
   collectWalls(regions).forEach(createWall);
 

@@ -57,7 +57,7 @@
     .block-office { fill: #fff0d8; }
     .block-hallway { fill: #e6f5f4; }
     .block-court { fill: #dcebd9; }
-    .block-basketball-court { fill: #f4dfb7; }
+    .block-basketball-court { fill: #f4dfb7; stroke: none; }
     .block-volleyball-badminton-court { fill: #83bd82; }
     .block-stairs { fill: #eee8fb; }
     .block-elevator { fill: #f2e8ed; }
@@ -959,13 +959,69 @@
       });
     }
 
+    function courtRectanglesTouch(first,second,epsilon) {
+      const verticalOverlap=Math.min(first.y1,second.y1)-Math.max(first.y0,second.y0);
+      const horizontalOverlap=Math.min(first.x1,second.x1)-Math.max(first.x0,second.x0);
+      const shareVerticalEdge=(Math.abs(first.x1-second.x0)<=epsilon||Math.abs(second.x1-first.x0)<=epsilon)&&verticalOverlap>epsilon;
+      const shareHorizontalEdge=(Math.abs(first.y1-second.y0)<=epsilon||Math.abs(second.y1-first.y0)<=epsilon)&&horizontalOverlap>epsilon;
+      return shareVerticalEdge||shareHorizontalEdge;
+    }
+
+    function groupCourtRectangles(rectangles,epsilon) {
+      const remaining=rectangles.slice();
+      const groups=[];
+      while(remaining.length){
+        const group=[remaining.shift()];
+        for(let groupIndex=0;groupIndex<group.length;groupIndex+=1){
+          for(let remainingIndex=remaining.length-1;remainingIndex>=0;remainingIndex-=1){
+            const candidate=remaining[remainingIndex];
+            if(group.some(function(rectangle){return courtRectanglesTouch(rectangle,candidate,epsilon);})){group.push(remaining.splice(remainingIndex,1)[0]);}
+          }
+        }
+        const bounds={
+          x0:Math.min.apply(null,group.map(function(rectangle){return rectangle.x0;})),
+          y0:Math.min.apply(null,group.map(function(rectangle){return rectangle.y0;})),
+          x1:Math.max.apply(null,group.map(function(rectangle){return rectangle.x1;})),
+          y1:Math.max.apply(null,group.map(function(rectangle){return rectangle.y1;}))
+        };
+        const groupArea=group.reduce(function(total,rectangle){return total+(rectangle.x1-rectangle.x0)*(rectangle.y1-rectangle.y0);},0);
+        const boundsArea=(bounds.x1-bounds.x0)*(bounds.y1-bounds.y0);
+        if(Math.abs(groupArea-boundsArea)>Math.max(epsilon*epsilon,boundsArea*.001)){continue;}
+        bounds.name=group.map(function(rectangle){return rectangle.name;}).find(Boolean)||"";
+        bounds.members=group;
+        groups.push(bounds);
+      }
+      return groups;
+    }
+
+    function collectBasketballCourtGroups(floor,scale,left,top) {
+      const rectangles=[];
+      floor.blocks.forEach(function(block){
+        const origin=positionFor(floor,block.col,block.row,scale,left,top);
+        const size=blockSize(floor,block);
+        const blockWidth=size.width*scale;
+        const blockHeight=size.height*scale;
+        const parts=Array.isArray(block.parts)&&block.parts.length?block.parts:[block];
+        parts.forEach(function(part){
+          if(part.type!=="basketball-court"){return;}
+          const isPart=part!==block;
+          const x=origin.x+(isPart?part.x*blockWidth:0);
+          const y=origin.y+(isPart?part.y*blockHeight:0);
+          const width=blockWidth*(isPart?part.width:1);
+          const height=blockHeight*(isPart?part.height:1);
+          rectangles.push({x0:x,y0:y,x1:x+width,y1:y+height,name:part.name||block.name||"",selected:selectedBlockId===part.id,source:part});
+        });
+      });
+      return groupCourtRectangles(rectangles,.5);
+    }
+
     function drawBlockVisual(block,x,y,width,height,scale,isSelected) {
       const sizeText=(width/scale).toFixed(2)+" m × "+(height/scale).toFixed(2)+" m";
       const restroomClass=restroomVariant(block);
       const rect=svgNode("rect",{x:x,y:y,width:width,height:height,rx:1,class:"block-shape block-"+block.type+(restroomClass?" block-restroom-"+restroomClass:"")+(isSelected?" block-selected":"")});
       const title=svgNode("title",{}); title.textContent=(block.name||TYPE_LABELS[block.type])+" · "+sizeText; rect.append(title); rootSvg.append(rect);
-      if(block.type==="basketball-court"||block.type==="volleyball-badminton-court"){drawCourtMarkings(rootSvg,block,x,y,width,height);}
-      if(!block.mergeGroupId){drawBlockLabel(rootSvg,block,x,y,width,height);}
+      if(block.type==="volleyball-badminton-court"){drawCourtMarkings(rootSvg,block,x,y,width,height);}
+      if(!block.mergeGroupId&&block.type!=="basketball-court"){drawBlockLabel(rootSvg,block,x,y,width,height);}
       if(block.type==="stairs"){drawStair(rootSvg,block,x,y,width,height);}
       drawOpenings(rootSvg,block,x,y,width,height,scale);
     }
@@ -1021,10 +1077,26 @@
         rootSvg.append(makeSvgText(left-23,y,floor.rows[row],"axis-label"));
       }
       rootSvg.append(svgNode("rect",{x:left,y:top,width:planWidth,height:planHeight,fill:"none",class:"axis-line"}));
+      const basketballCourtGroups=collectBasketballCourtGroups(floor,scale,left,top);
+      basketballCourtGroups.forEach(function(court){
+        rootSvg.append(svgNode("rect",{x:court.x0,y:court.y0,width:court.x1-court.x0,height:court.y1-court.y0,class:"block-shape block-basketball-court"}));
+        court.members.filter(function(member){return member.selected;}).forEach(function(member){
+          rootSvg.append(svgNode("rect",{x:member.x0,y:member.y0,width:member.x1-member.x0,height:member.y1-member.y0,class:"block-shape block-basketball-court block-selected"}));
+        });
+      });
+      rootSvg.append(svgNode("rect",{x:left,y:top,width:planWidth,height:planHeight,fill:"none",class:"axis-line"}));
       drawMergedSeams(floor,scale,left,top);
       drawMergedBoundaries(floor,scale,left,top);
       drawRemovedWallGaps(floor,scale,left,top);
       drawAddedWallLines(floor,scale,left,top);
+      basketballCourtGroups.forEach(function(court){
+        const courtBlock={type:"basketball-court",name:court.name||TYPE_LABELS["basketball-court"]};
+        const courtWidth=court.x1-court.x0;
+        const courtHeight=court.y1-court.y0;
+        drawCourtMarkings(rootSvg,courtBlock,court.x0,court.y0,courtWidth,courtHeight);
+        court.members.forEach(function(member){drawOpenings(rootSvg,member.source,member.x0,member.y0,member.x1-member.x0,member.y1-member.y0,scale);});
+        drawBlockLabel(rootSvg,courtBlock,court.x0,court.y0,courtWidth,courtHeight);
+      });
 
       for (let row = 0; row < floor.rowHeights.length; row += 1) {
         for (let col = 0; col < floor.colWidths.length; col += 1) {
@@ -1875,7 +1947,7 @@
     setZoom(zoomLevel);
     render();
   </script>
-  <script type="module" src="./floor-plan-3d.js?v=20261213-basketball-lines"></script>
+  <script type="module" src="./floor-plan-3d.js?v=20261213-merged-basketball-court"></script>
 </body>
 </html>
 
