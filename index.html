@@ -58,6 +58,8 @@
     .block-elevator { fill: #f2e8ed; }
     .block-blank { fill: #f8f9fa; }
     .merge-seam { fill: none; pointer-events: none; stroke-linecap: square; stroke-width: 4; }
+    .merged-boundary { fill: none; pointer-events: none; stroke: #66717c; stroke-width: 1.6; }
+    .merged-boundary-selected { stroke: #d04a00; stroke-width: 3; }
     .block-selected { stroke: #d04a00; stroke-width: 3; }
     .block-label { fill: #20252b; font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
     .blank-label { fill: #7c8791; font-size: 10px; font-weight: 400; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
@@ -867,6 +869,7 @@
       }
       rootSvg.append(svgNode("rect",{x:left,y:top,width:planWidth,height:planHeight,fill:"none",class:"axis-line"}));
       drawMergedSeams(floor,scale,left,top);
+      drawMergedBoundaries(floor,scale,left,top);
 
       for (let row = 0; row < floor.rowHeights.length; row += 1) {
         for (let col = 0; col < floor.colWidths.length; col += 1) {
@@ -1224,6 +1227,44 @@
           rootSvg.append(line);
         }
       }
+    }
+
+    function drawMergedBoundaries(floor,scale,left,top) {
+      const regions=mergeRegions(floor).filter(function(region){return Boolean(region.block.mergeGroupId);});
+      regions.forEach(function(region){
+        const group=regions.filter(function(candidate){return candidate.block.mergeGroupId===region.block.mergeGroupId&&sameMergeIdentity(region.block,candidate.block);});
+        const rect=region.rect;
+        const sides=[
+          {side:"north",axis:"horizontal",coordinate:rect.y,start:rect.x,end:rect.x+rect.width},
+          {side:"east",axis:"vertical",coordinate:rect.x+rect.width,start:rect.y,end:rect.y+rect.height},
+          {side:"south",axis:"horizontal",coordinate:rect.y+rect.height,start:rect.x,end:rect.x+rect.width},
+          {side:"west",axis:"vertical",coordinate:rect.x,start:rect.y,end:rect.y+rect.height}
+        ];
+        sides.forEach(function(side){
+          let visibleSegments=[{start:side.start,end:side.end}];
+          group.forEach(function(candidate){
+            if(candidate===region){return;}
+            const shared=sharedRectEdge(rect,candidate.rect);
+            if(!shared||shared.axis!==side.axis||Math.abs(shared.coordinate-side.coordinate)>1e-8){return;}
+            const nextSegments=[];
+            visibleSegments.forEach(function(segment){
+              if(shared.end<=segment.start+1e-8||shared.start>=segment.end-1e-8){nextSegments.push(segment);return;}
+              if(shared.start>segment.start+1e-8){nextSegments.push({start:segment.start,end:Math.min(shared.start,segment.end)});}
+              if(shared.end<segment.end-1e-8){nextSegments.push({start:Math.max(shared.end,segment.start),end:segment.end});}
+            });
+            visibleSegments=nextSegments;
+          });
+          visibleSegments.forEach(function(segment){
+            const selected=region.block.id===selectedBlockId;
+            const line=side.axis==="vertical"
+              ?svgNode("line",{x1:left+side.coordinate*scale,y1:top+segment.start*scale,x2:left+side.coordinate*scale,y2:top+segment.end*scale,class:"merged-boundary"+(selected?" merged-boundary-selected":"")})
+              :svgNode("line",{x1:left+segment.start*scale,y1:top+side.coordinate*scale,x2:left+segment.end*scale,y2:top+side.coordinate*scale,class:"merged-boundary"+(selected?" merged-boundary-selected":"")});
+            rootSvg.append(line);
+          });
+        });
+        const x=left+rect.x*scale;const y=top+rect.y*scale;
+        drawOpenings(rootSvg,region.block,x,y,rect.width*scale,rect.height*scale,scale);
+      });
     }
 
     function mergeOpenings(regions,union,property) {
