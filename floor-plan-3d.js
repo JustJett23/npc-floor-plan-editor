@@ -12,6 +12,9 @@ const BLOCK_COLORS = {
   restroom: 0xe8f4ec,
   office: 0xfff0d8,
   hallway: 0xe6f5f4,
+  court: 0xdcebd9,
+  "basketball-court": 0xf4dfb7,
+  "volleyball-badminton-court": 0x83bd82,
   stairs: 0xeee8fb,
   elevator: 0xf2e8ed,
   blank: 0xf8f9fa
@@ -90,6 +93,11 @@ function createMaterials() {
     blocks: blockMaterials,
     wall: new three.MeshStandardMaterial({color:0xc8cfd6,roughness:.9}),
     stair: new three.MeshStandardMaterial({color:0x817894,roughness:.88}),
+    basketballLine: new three.LineBasicMaterial({color:0x8a5632}),
+    volleyballLine: new three.LineBasicMaterial({color:0xffffff}),
+    basketballSupport: new three.MeshStandardMaterial({color:0x515960,roughness:.82}),
+    basketballBackboard: new three.MeshStandardMaterial({color:0xffffff,roughness:.7}),
+    basketballRim: new three.MeshStandardMaterial({color:0xd45b26,roughness:.72}),
     door: new three.MeshStandardMaterial({color:0x936b50,roughness:.8}),
     window: new three.MeshStandardMaterial({color:0x55aeca,transparent:true,opacity:.48,depthWrite:false,side:three.DoubleSide})
   };
@@ -299,6 +307,131 @@ function createStaircase(region) {
     step.rotation.y = rotation;
     modelGroup.add(step);
   }
+}
+
+function addCourtLine(x1,z1,x2,z2,material) {
+  const geometry = new three.BufferGeometry().setFromPoints([
+    new three.Vector3(x1,.012,z1),
+    new three.Vector3(x2,.012,z2)
+  ]);
+  modelGroup.add(new three.Line(geometry,material));
+}
+
+function addCourtRectangle(x0,x1,z0,z1,material) {
+  addCourtLine(x0,z0,x1,z0,material);
+  addCourtLine(x1,z0,x1,z1,material);
+  addCourtLine(x1,z1,x0,z1,material);
+  addCourtLine(x0,z1,x0,z0,material);
+}
+
+function addCourtCircle(centerX,centerZ,radius,material,lineWidth) {
+  const circle = new three.Mesh(new three.TorusGeometry(radius,lineWidth,5,32),material);
+  circle.rotation.x = Math.PI / 2;
+  circle.position.set(centerX,.018,centerZ);
+  modelGroup.add(circle);
+}
+
+function createBasketballHoop(region,alongX,startAtMinimum) {
+  const length = alongX ? region.x1 - region.x0 : region.z1 - region.z0;
+  const crossLength = alongX ? region.z1 - region.z0 : region.x1 - region.x0;
+  const minimum = alongX ? region.x0 : region.z0;
+  const poleOffset = Math.min(.18,length * .045);
+  const boardOffset = Math.min(.48,length * .1);
+  const rimOffset = Math.min(.92,length * .19);
+  const poleCoordinate = startAtMinimum ? minimum + poleOffset : minimum + length - poleOffset;
+  const boardCoordinate = startAtMinimum ? minimum + boardOffset : minimum + length - boardOffset;
+  const rimCoordinate = startAtMinimum ? minimum + rimOffset : minimum + length - rimOffset;
+  const crossCenter = alongX ? (region.z0 + region.z1) / 2 : (region.x0 + region.x1) / 2;
+  const boardWidth = Math.min(1.8,crossLength * .42);
+  const boardHeight = 1.05;
+  const rimRadius = Math.min(.23,crossLength * .075);
+  const pole = new three.Mesh(new three.BoxGeometry(.1,3.2,.1),materials.basketballSupport);
+  const board = new three.Mesh(
+    alongX
+      ? new three.BoxGeometry(.06,boardHeight,boardWidth)
+      : new three.BoxGeometry(boardWidth,boardHeight,.06),
+    materials.basketballBackboard
+  );
+  const armLength = Math.max(.05,Math.abs(boardCoordinate - poleCoordinate));
+  const arm = new three.Mesh(
+    alongX
+      ? new three.BoxGeometry(armLength,.08,.08)
+      : new three.BoxGeometry(.08,.08,armLength),
+    materials.basketballSupport
+  );
+  const rim = new three.Mesh(new three.TorusGeometry(rimRadius,.035,6,32),materials.basketballRim);
+  const polePosition = alongX ? {x:poleCoordinate,z:crossCenter} : {x:crossCenter,z:poleCoordinate};
+  const boardPosition = alongX ? {x:boardCoordinate,z:crossCenter} : {x:crossCenter,z:boardCoordinate};
+  const rimPosition = alongX ? {x:rimCoordinate,z:crossCenter} : {x:crossCenter,z:rimCoordinate};
+
+  pole.position.set(polePosition.x,1.6,polePosition.z);
+  board.position.set(boardPosition.x,3.4,boardPosition.z);
+  arm.position.set((polePosition.x + boardPosition.x) / 2,2.9,(polePosition.z + boardPosition.z) / 2);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(rimPosition.x,3.05,rimPosition.z);
+  modelGroup.add(pole,board,arm,rim);
+}
+
+function createCourtMarkings(region) {
+  const type = region.block.type;
+  if (type === "court") {
+    return;
+  }
+
+  const alongX = region.x1 - region.x0 >= region.z1 - region.z0;
+  const length = alongX ? region.x1 - region.x0 : region.z1 - region.z0;
+  const crossLength = alongX ? region.z1 - region.z0 : region.x1 - region.x0;
+  const inset = Math.min(length,crossLength) * .07;
+  const left = region.x0 + inset;
+  const right = region.x1 - inset;
+  const near = region.z0 + inset;
+  const far = region.z1 - inset;
+  const centerX = (left + right) / 2;
+  const centerZ = (near + far) / 2;
+
+  if (type === "volleyball-badminton-court") {
+    addCourtRectangle(left,right,near,far,materials.volleyballLine);
+    addCourtLine(centerX,near,centerX,far,materials.volleyballLine);
+    addCourtLine(left,centerZ,right,centerZ,materials.volleyballLine);
+    if (alongX) {
+      addCourtLine(left + (right-left) * .25,near,left + (right-left) * .25,far,materials.volleyballLine);
+      addCourtLine(left + (right-left) * .75,near,left + (right-left) * .75,far,materials.volleyballLine);
+    } else {
+      addCourtLine(left,near + (far-near) * .25,right,near + (far-near) * .25,materials.volleyballLine);
+      addCourtLine(left,near + (far-near) * .75,right,near + (far-near) * .75,materials.volleyballLine);
+    }
+    return;
+  }
+
+  if (type !== "basketball-court") {
+    return;
+  }
+
+  addCourtRectangle(left,right,near,far,materials.basketballLine);
+  if (alongX) {
+    addCourtLine(centerX,near,centerX,far,materials.basketballLine);
+    addCourtCircle(centerX,centerZ,crossLength * .14,materials.basketballLine,.025);
+  } else {
+    addCourtLine(left,centerZ,right,centerZ,materials.basketballLine);
+    addCourtCircle(centerX,centerZ,crossLength * .14,materials.basketballLine,.025);
+  }
+
+  [true,false].forEach(function(startAtMinimum) {
+    const keyDepth = length * .19;
+    const keyWidth = crossLength * .42;
+    if (alongX) {
+      const keyX0 = startAtMinimum ? left : right - keyDepth;
+      const keyX1 = startAtMinimum ? left + keyDepth : right;
+      addCourtRectangle(keyX0,keyX1,centerZ - keyWidth / 2,centerZ + keyWidth / 2,materials.basketballLine);
+      addCourtCircle(startAtMinimum ? keyX1 : keyX0,centerZ,crossLength * .1,materials.basketballLine,.02);
+    } else {
+      const keyZ0 = startAtMinimum ? near : far - keyDepth;
+      const keyZ1 = startAtMinimum ? near + keyDepth : far;
+      addCourtRectangle(centerX - keyWidth / 2,centerX + keyWidth / 2,keyZ0,keyZ1,materials.basketballLine);
+      addCourtCircle(centerX,startAtMinimum ? keyZ1 : keyZ0,crossLength * .1,materials.basketballLine,.02);
+    }
+    createBasketballHoop(region,alongX,startAtMinimum);
+  });
 }
 
 function edgeOpenings(block, side, orientation, start, end) {
@@ -640,6 +773,7 @@ function buildFloor(data) {
       return;
     }
     createFloorTile(region);
+    createCourtMarkings(region);
   });
   collectWalls(regions).forEach(createWall);
 

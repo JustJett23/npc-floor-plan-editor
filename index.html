@@ -56,6 +56,9 @@
     .block-restroom-male { fill: #b8d6f2; }
     .block-office { fill: #fff0d8; }
     .block-hallway { fill: #e6f5f4; }
+    .block-court { fill: #dcebd9; }
+    .block-basketball-court { fill: #f4dfb7; }
+    .block-volleyball-badminton-court { fill: #83bd82; }
     .block-stairs { fill: #eee8fb; }
     .block-elevator { fill: #f2e8ed; }
     .block-blank { fill: #f8f9fa; }
@@ -68,6 +71,10 @@
     .block-selected { stroke: #d04a00; stroke-width: 3; }
     .block-label { fill: #20252b; font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
     .blank-label { fill: #7c8791; font-size: 10px; font-weight: 400; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+    .basketball-court-line { fill: none; pointer-events: none; stroke: #8a5632; stroke-width: 1.5; }
+    .basketball-hoop { fill: none; pointer-events: none; stroke: #d45b26; stroke-width: 2; }
+    .basketball-backboard { fill: #fff; pointer-events: none; stroke: #59636c; stroke-width: 1.4; }
+    .volleyball-court-line { fill: none; pointer-events: none; stroke: #fff; stroke-width: 1.6; }
     .opening-door { stroke: #c43825; stroke-linecap: square; stroke-width: 5; }
     .opening-window { stroke: #147cab; stroke-linecap: square; stroke-width: 4; }
     .opening-letter { fill: #fff; font-size: 8px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
@@ -87,6 +94,9 @@
     .swatch-restroom { background: #e8f4ec; }
     .swatch-office { background: #fff0d8; }
     .swatch-hallway { background: #e6f5f4; }
+    .swatch-court { background: #dcebd9; }
+    .swatch-basketball-court { background: #f4dfb7; }
+    .swatch-volleyball-badminton-court { background: #83bd82; }
     .swatch-stairs { background: #eee8fb; }
     .swatch-elevator { background: #f2e8ed; }
     .swatch-blank { background: #f8f9fa; }
@@ -153,6 +163,9 @@
             <option value="restroom">Comfort room / restroom</option>
             <option value="office">Office</option>
             <option value="hallway">Hallway</option>
+            <option value="court">Court</option>
+            <option value="basketball-court">Basketball Court</option>
+            <option value="volleyball-badminton-court">Volleyball/Badminton Court</option>
             <option value="stairs">Stairs</option>
             <option value="elevator">Elevator / lift</option>
             <option value="blank">Blank block / open space</option>
@@ -222,6 +235,9 @@
         <span class="legend-item"><span class="swatch swatch-restroom"></span>Comfort room / restroom</span>
         <span class="legend-item"><span class="swatch swatch-office"></span>Office</span>
         <span class="legend-item"><span class="swatch swatch-hallway"></span>Hallway</span>
+        <span class="legend-item"><span class="swatch swatch-court"></span>Court</span>
+        <span class="legend-item"><span class="swatch swatch-basketball-court"></span>Basketball Court</span>
+        <span class="legend-item"><span class="swatch swatch-volleyball-badminton-court"></span>Volleyball/Badminton Court</span>
         <span class="legend-item"><span class="swatch swatch-stairs"></span>Stairs · S = start, E = end, arrow = S to E, UP/DOWN = floor direction</span>
         <span class="legend-item"><span class="swatch swatch-elevator"></span>Elevator / lift</span>
         <span class="legend-item"><span class="swatch swatch-blank"></span>Blank block</span>
@@ -417,7 +433,7 @@
     };
     const STORAGE_KEY = "npc-floor-plan-editor-v1";
     const FLOOR_NAMES = {"1F":"First floor (1F)","2F":"Second floor (2F)","3F":"Third floor (3F)","4F":"Fourth floor (4F)","RD":"Roof deck (RD)"};
-    const TYPE_LABELS = {room:"Room / classroom / lab",restroom:"Comfort room / restroom",office:"Office",hallway:"Hallway",stairs:"Stairs",elevator:"Elevator / lift",blank:"Blank block / open space"};
+    const TYPE_LABELS = {room:"Room / classroom / lab",restroom:"Comfort room / restroom",office:"Office",hallway:"Hallway",court:"Court","basketball-court":"Basketball Court","volleyball-badminton-court":"Volleyball/Badminton Court",stairs:"Stairs",elevator:"Elevator / lift",blank:"Blank block / open space"};
     const SIDE_LABELS = {north:"North / top",south:"South / bottom",east:"East / right",west:"West / left"};
     const DEFAULT_COLUMN_WIDTHS = [5.5,7,5.5,6.667,6.667,6.667,5.5,7,5.5];
     const DEFAULT_ROW_HEIGHTS = [9,9,9,9,9,7.2,6.8,1.5];
@@ -862,11 +878,67 @@
       return isFemale&&!isMale?"female":isMale&&!isFemale?"male":null;
     }
 
+    function drawCourtMarkings(svg,block,x,y,width,height) {
+      if(block.type==="court"){return;}
+      const isBasketball=block.type==="basketball-court";
+      const lineClass=isBasketball?"basketball-court-line":"volleyball-court-line";
+      const shortSide=Math.min(width,height);
+      const inset=Math.max(3,shortSide*.07);
+      const left=x+inset; const right=x+width-inset; const top=y+inset; const bottom=y+height-inset;
+      const centerX=(left+right)/2; const centerY=(top+bottom)/2;
+      const addLine=function(x1,y1,x2,y2,extraClass){svg.append(svgNode("line",{x1:x1,y1:y1,x2:x2,y2:y2,class:extraClass||lineClass}));};
+      const addRect=function(rx,ry,rw,rh,extraClass){svg.append(svgNode("rect",{x:rx,y:ry,width:rw,height:rh,class:extraClass||lineClass}));};
+      const addCircle=function(cx,cy,r,extraClass){svg.append(svgNode("circle",{cx:cx,cy:cy,r:r,class:extraClass||lineClass}));};
+
+      addRect(left,top,right-left,bottom-top);
+      if(!isBasketball){
+        addLine(centerX,top,centerX,bottom);
+        addLine(left,centerY,right,centerY);
+        if(width>=height){
+          addLine(left+(right-left)*.25,top,left+(right-left)*.25,bottom);
+          addLine(left+(right-left)*.75,top,left+(right-left)*.75,bottom);
+        }else{
+          addLine(left,top+(bottom-top)*.25,right,top+(bottom-top)*.25);
+          addLine(left,top+(bottom-top)*.75,right,top+(bottom-top)*.75);
+        }
+        return;
+      }
+
+      const alongX=width>=height;
+      const longLength=alongX?right-left:bottom-top;
+      const shortLength=alongX?bottom-top:right-left;
+      const keyDepth=longLength*.19;
+      const keyWidth=shortLength*.42;
+      const centerCircleRadius=shortLength*.14;
+      if(alongX){addLine(centerX,top,centerX,bottom);}else{addLine(left,centerY,right,centerY);}
+      addCircle(centerX,centerY,centerCircleRadius);
+      [0,1].forEach(function(endIndex){
+        const nearStart=endIndex===0;
+        const hoopAlong=nearStart ? .09 : .91;
+        const boardAlong=nearStart ? .045 : .955;
+        if(alongX){
+          const keyX=nearStart?left:right-keyDepth;
+          addRect(keyX,centerY-keyWidth/2,keyDepth,keyWidth);
+          addCircle(nearStart?left+keyDepth:right-keyDepth,centerY,shortLength*.10);
+          addCircle(left+(right-left)*hoopAlong,centerY,shortLength*.045,"basketball-hoop");
+          addLine(left+(right-left)*boardAlong,centerY-shortLength*.17,left+(right-left)*boardAlong,centerY+shortLength*.17,"basketball-backboard");
+        }else{
+          const keyY=nearStart?top:bottom-keyDepth;
+          addRect(centerX-keyWidth/2,keyY,keyWidth,keyDepth);
+          addCircle(centerX,nearStart?top+keyDepth:bottom-keyDepth,shortLength*.10);
+          const boardY=top+(bottom-top)*boardAlong;
+          addLine(centerX-shortLength*.17,boardY,centerX+shortLength*.17,boardY,"basketball-backboard");
+          addCircle(centerX,top+(bottom-top)*hoopAlong,shortLength*.045,"basketball-hoop");
+        }
+      });
+    }
+
     function drawBlockVisual(block,x,y,width,height,scale,isSelected) {
       const sizeText=(width/scale).toFixed(2)+" m × "+(height/scale).toFixed(2)+" m";
       const restroomClass=restroomVariant(block);
       const rect=svgNode("rect",{x:x,y:y,width:width,height:height,rx:1,class:"block-shape block-"+block.type+(restroomClass?" block-restroom-"+restroomClass:"")+(isSelected?" block-selected":"")});
       const title=svgNode("title",{}); title.textContent=(block.name||TYPE_LABELS[block.type])+" · "+sizeText; rect.append(title); rootSvg.append(rect);
+      if(block.type==="basketball-court"||block.type==="volleyball-badminton-court"){drawCourtMarkings(rootSvg,block,x,y,width,height);}
       if(!block.mergeGroupId){drawBlockLabel(rootSvg,block,x,y,width,height);}
       if(block.type==="stairs"){drawStair(rootSvg,block,x,y,width,height);}
       drawOpenings(rootSvg,block,x,y,width,height,scale);
@@ -1296,7 +1368,7 @@
 
     function drawMergedSeams(floor,scale,left,top) {
       const regions=mergeRegions(floor).filter(function(region){return Boolean(region.block.mergeGroupId);});
-      const fillByType={room:"#e4eefb",restroom:"#e8f4ec",office:"#fff0d8",hallway:"#e6f5f4",stairs:"#eee8fb",elevator:"#f2e8ed",blank:"#f8f9fa"};
+      const fillByType={room:"#e4eefb",restroom:"#e8f4ec",office:"#fff0d8",hallway:"#e6f5f4",court:"#dcebd9","basketball-court":"#f4dfb7","volleyball-badminton-court":"#83bd82",stairs:"#eee8fb",elevator:"#f2e8ed",blank:"#f8f9fa"};
       for(let firstIndex=0;firstIndex<regions.length;firstIndex+=1){
         const first=regions[firstIndex];
         for(let secondIndex=firstIndex+1;secondIndex<regions.length;secondIndex+=1){
@@ -1777,7 +1849,7 @@
     setZoom(zoomLevel);
     render();
   </script>
-  <script type="module" src="./floor-plan-3d.js?v=20261213-restroom-colors"></script>
+  <script type="module" src="./floor-plan-3d.js?v=20261213-court-blocks"></script>
 </body>
 </html>
 
