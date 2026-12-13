@@ -4,6 +4,8 @@ const WALL_THICKNESS = 0.12;
 const DOOR_HEIGHT = 2.1;
 const WINDOW_SILL_HEIGHT = 0.9;
 const WINDOW_HEIGHT = 1.2;
+const STAIR_TOTAL_RISE = 2.7;
+const STAIR_TREAD_DEPTH = 0.3;
 
 const BLOCK_COLORS = {
   room: 0xe4eefb,
@@ -78,6 +80,7 @@ function createMaterials() {
   return {
     blocks: blockMaterials,
     wall: new three.MeshStandardMaterial({color:0xc8cfd6,roughness:.9}),
+    stair: new three.MeshStandardMaterial({color:0x817894,roughness:.88}),
     door: new three.MeshStandardMaterial({color:0x936b50,roughness:.8}),
     window: new three.MeshStandardMaterial({color:0x55aeca,transparent:true,opacity:.48,depthWrite:false,side:three.DoubleSide})
   };
@@ -223,7 +226,7 @@ function makeRegions(floor) {
 }
 
 function createFloorTile(region) {
-  if (region.block.type === "blank") {
+  if (region.block.type === "blank" || region.block.type === "stairs") {
     return;
   }
   const width = region.x1 - region.x0;
@@ -232,6 +235,54 @@ function createFloorTile(region) {
   tile.rotation.x = -Math.PI / 2;
   tile.position.set((region.x0 + region.x1) / 2,-.035,(region.z0 + region.z1) / 2);
   modelGroup.add(tile);
+}
+
+function stairPoint(region,side,edgePosition) {
+  if (side === "north") {
+    return {x:region.x0 + (region.x1 - region.x0) * edgePosition,z:region.z0};
+  }
+  if (side === "east") {
+    return {x:region.x1,z:region.z0 + (region.z1 - region.z0) * edgePosition};
+  }
+  if (side === "west") {
+    return {x:region.x0,z:region.z0 + (region.z1 - region.z0) * edgePosition};
+  }
+  return {x:region.x0 + (region.x1 - region.x0) * edgePosition,z:region.z1};
+}
+
+function createStaircase(region) {
+  const block = region.block;
+  const startSide = block.stairStartSide || "south";
+  const endSide = block.stairEndSide || "north";
+  const sameSide = startSide === endSide;
+  const start = stairPoint(region,startSide,sameSide ? .32 : .5);
+  const end = stairPoint(region,endSide,sameSide ? .68 : .5);
+  const deltaX = end.x - start.x;
+  const deltaZ = end.z - start.z;
+  const runLength = Math.hypot(deltaX,deltaZ);
+  if (runLength < .1) {
+    return;
+  }
+
+  const stepCount = clamp(Math.floor(runLength / STAIR_TREAD_DEPTH),4,20);
+  const stepRun = runLength / stepCount;
+  const stairWidth = Math.min(region.x1 - region.x0,region.z1 - region.z0) * .62;
+  const rotation = Math.atan2(deltaX,deltaZ);
+  const isDescending = block.stairDirection === "down";
+
+  for (let index = 0; index < stepCount; index += 1) {
+    const progress = (index + .5) / stepCount;
+    const topHeight = STAIR_TOTAL_RISE * (isDescending ? 1 - index / stepCount : (index + 1) / stepCount);
+    const geometry = new three.BoxGeometry(stairWidth,topHeight,stepRun + .015);
+    const step = new three.Mesh(geometry,materials.stair);
+    step.position.set(
+      start.x + deltaX * progress,
+      topHeight / 2,
+      start.z + deltaZ * progress
+    );
+    step.rotation.y = rotation;
+    modelGroup.add(step);
+  }
 }
 
 function edgeOpenings(block, side, orientation, start, end) {
@@ -344,13 +395,33 @@ function subtractMergedSeams(start,end,seams) {
 function collectWalls(regions) {
   const groups = new Map();
   const mergedSeams = collectMergedSeams(regions);
+  const stairOpenings = new Map();
+
+  function addStairOpening(orientation,coordinate,start,end) {
+    const key = orientation + ":" + coordinate.toFixed(4);
+    if (!stairOpenings.has(key)) {
+      stairOpenings.set(key,[]);
+    }
+    stairOpenings.get(key).push({start:start,end:end});
+  }
+
+  regions.forEach(function(region) {
+    if (region.block.type !== "stairs") {
+      return;
+    }
+    addStairOpening("horizontal",region.z0,region.x0,region.x1);
+    addStairOpening("horizontal",region.z1,region.x0,region.x1);
+    addStairOpening("vertical",region.x0,region.z0,region.z1);
+    addStairOpening("vertical",region.x1,region.z0,region.z1);
+  });
 
   function addEdge(orientation,coordinate,start,end,openings) {
     if (end - start < .001) {
       return;
     }
     const key = orientation + ":" + coordinate.toFixed(4);
-    const visibleSegments = subtractMergedSeams(start,end,mergedSeams.get(key) || []);
+    const hiddenSegments = (mergedSeams.get(key) || []).concat(stairOpenings.get(key) || []);
+    const visibleSegments = subtractMergedSeams(start,end,hiddenSegments);
     visibleSegments.forEach(function(segment) {
       if (!groups.has(key)) {
         groups.set(key,{orientation:orientation,coordinate:coordinate,segments:[]});
@@ -363,7 +434,7 @@ function collectWalls(regions) {
   }
 
   regions.forEach(function(region) {
-    if (region.block.type === "blank") {
+    if (region.block.type === "blank" || region.block.type === "stairs") {
       return;
     }
     addEdge("horizontal",region.z0,region.x0,region.x1,edgeOpenings(region.block,"north","horizontal",region.x0,region.x1));
@@ -485,7 +556,13 @@ function buildFloor(data) {
   const regions = makeRegions(floor);
   clearModel();
 
-  regions.forEach(createFloorTile);
+  regions.forEach(function(region) {
+    if (region.block.type === "stairs") {
+      createStaircase(region);
+      return;
+    }
+    createFloorTile(region);
+  });
   collectWalls(regions).forEach(createWall);
 
   cameraTarget = new three.Vector3(width / 2,1.25,depth / 2);
