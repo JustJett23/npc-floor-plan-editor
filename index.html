@@ -1218,7 +1218,7 @@
         const first=regions[firstIndex];
         for(let secondIndex=firstIndex+1;secondIndex<regions.length;secondIndex+=1){
           const second=regions[secondIndex];
-          if(first.block.mergeGroupId!==second.block.mergeGroupId||!sameMergeIdentity(first.block,second.block)){continue;}
+          if(first.block.mergeGroupId!==second.block.mergeGroupId){continue;}
           const edge=sharedRectEdge(first.rect,second.rect);
           if(!edge){continue;}
           const line=edge.axis==="vertical"
@@ -1232,7 +1232,7 @@
     function drawMergedBoundaries(floor,scale,left,top) {
       const regions=mergeRegions(floor).filter(function(region){return Boolean(region.block.mergeGroupId);});
       regions.forEach(function(region){
-        const group=regions.filter(function(candidate){return candidate.block.mergeGroupId===region.block.mergeGroupId&&sameMergeIdentity(region.block,candidate.block);});
+        const group=regions.filter(function(candidate){return candidate.block.mergeGroupId===region.block.mergeGroupId;});
         const rect=region.rect;
         const sides=[
           {side:"north",axis:"horizontal",coordinate:rect.y,start:rect.x,end:rect.x+rect.width},
@@ -1644,7 +1644,7 @@
     setZoom(zoomLevel);
     render();
   </script>
-  <script type="module" src="./floor-plan-3d.js"></script>
+  <script type="module" src="./floor-plan-3d.js?v=20261213-merge-boundaries"></script>
 </body>
 </html>
 
