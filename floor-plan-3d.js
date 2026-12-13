@@ -331,13 +331,57 @@ function addCourtCircle(centerX,centerZ,radius,material,lineWidth) {
   modelGroup.add(circle);
 }
 
+function addBasketballArc(region,alongX,startAtMinimum,left,right,near,far,centerX,centerZ,material) {
+  const length = alongX ? region.x1 - region.x0 : region.z1 - region.z0;
+  const crossLength = alongX ? region.z1 - region.z0 : region.x1 - region.x0;
+  const hoopOffset = Math.min(crossLength * .12,length * .07);
+  const radius = Math.min(crossLength * .42,crossLength / 2 - Math.min(length,crossLength) * .07);
+  const inward = startAtMinimum ? 1 : -1;
+  const hoopX = alongX ? (startAtMinimum ? region.x0 + hoopOffset : region.x1 - hoopOffset) : centerX;
+  const hoopZ = alongX ? centerZ : (startAtMinimum ? region.z0 + hoopOffset : region.z1 - hoopOffset);
+  const points = [];
+
+  for (let index = 0; index <= 24; index += 1) {
+    const angle = Math.PI * index / 24;
+    if (alongX) {
+      points.push({
+        x:hoopX + inward * radius * Math.sin(angle),
+        z:centerZ - radius * Math.cos(angle)
+      });
+    } else {
+      points.push({
+        x:centerX - radius * Math.cos(angle),
+        z:hoopZ + inward * radius * Math.sin(angle)
+      });
+    }
+  }
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    addCourtLine(points[index].x,points[index].z,points[index + 1].x,points[index + 1].z,material);
+  }
+
+  if (alongX) {
+    const boundaryX = startAtMinimum ? left : right;
+    const startX = startAtMinimum ? boundaryX : hoopX;
+    const endX = startAtMinimum ? hoopX : boundaryX;
+    addCourtLine(startX,centerZ - radius,endX,centerZ - radius,material);
+    addCourtLine(startX,centerZ + radius,endX,centerZ + radius,material);
+  } else {
+    const boundaryZ = startAtMinimum ? near : far;
+    const startZ = startAtMinimum ? boundaryZ : hoopZ;
+    const endZ = startAtMinimum ? hoopZ : boundaryZ;
+    addCourtLine(centerX - radius,startZ,centerX - radius,endZ,material);
+    addCourtLine(centerX + radius,startZ,centerX + radius,endZ,material);
+  }
+}
+
 function createBasketballHoop(region,alongX,startAtMinimum) {
   const length = alongX ? region.x1 - region.x0 : region.z1 - region.z0;
   const crossLength = alongX ? region.z1 - region.z0 : region.x1 - region.x0;
   const minimum = alongX ? region.x0 : region.z0;
-  const poleOffset = Math.min(.18,length * .045);
-  const boardOffset = Math.min(.48,length * .1);
-  const rimOffset = Math.min(.92,length * .19);
+  const poleOffset = Math.min(.25,length * .025);
+  const boardOffset = Math.min(crossLength * .06,length * .035);
+  const rimOffset = Math.min(crossLength * .12,length * .07);
   const poleCoordinate = startAtMinimum ? minimum + poleOffset : minimum + length - poleOffset;
   const boardCoordinate = startAtMinimum ? minimum + boardOffset : minimum + length - boardOffset;
   const rimCoordinate = startAtMinimum ? minimum + rimOffset : minimum + length - rimOffset;
@@ -430,6 +474,7 @@ function createCourtMarkings(region) {
       addCourtRectangle(centerX - keyWidth / 2,centerX + keyWidth / 2,keyZ0,keyZ1,materials.basketballLine);
       addCourtCircle(centerX,startAtMinimum ? keyZ1 : keyZ0,crossLength * .1,materials.basketballLine,.02);
     }
+    addBasketballArc(region,alongX,startAtMinimum,left,right,near,far,centerX,centerZ,materials.basketballLine);
     createBasketballHoop(region,alongX,startAtMinimum);
   });
 }
